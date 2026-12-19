@@ -36,3 +36,52 @@ object BackupCodec {
         return backup
     }
 }
+
+/** CSV simple (0.2.0): nombre,numero,transportista,estado,eta,notas,etiquetas. */
+object CsvCodec {
+    private fun esc(value: String): String =
+        if (value.any { it == ',' || it == '"' || it == '\n' })
+            "\"" + value.replace("\"", "\"\"") + "\"" else value
+
+    fun encode(parcels: List<ParcelEntity>): String = buildString {
+        appendLine("name,trackingNumber,carrierId,status,estimatedDelivery,notes,labels")
+        parcels.forEach { p ->
+            appendLine(listOf(p.name, p.trackingNumber, p.carrierId, p.status,
+                p.estimatedDelivery?.toString() ?: "", p.notes, p.labels)
+                .joinToString(",") { esc(it) })
+        }
+    }
+
+    fun decode(text: String): List<BackupParcel> =
+        text.lineSequence().drop(1).map { it.trim() }.filter { it.isNotEmpty() }
+            .mapNotNull { line ->
+                val cols = splitLine(line)
+                if (cols.size < 3 || cols[1].isBlank()) null
+                else BackupParcel(
+                    name = cols[0].ifBlank { cols[1] },
+                    trackingNumber = cols[1],
+                    carrierId = cols[2].ifBlank { "other" },
+                    status = cols.getOrNull(3)?.ifBlank { "UNKNOWN" } ?: "UNKNOWN",
+                    estimatedDelivery = cols.getOrNull(4)?.toLongOrNull(),
+                    notes = cols.getOrNull(5) ?: "",
+                    labels = cols.getOrNull(6) ?: "",
+                )
+            }.toList()
+
+    private fun splitLine(line: String): List<String> {
+        val out = mutableListOf<String>(); val cur = StringBuilder(); var quoted = false
+        var i = 0
+        while (i < line.length) {
+            val c = line[i]
+            when {
+                quoted && c == '"' && i + 1 < line.length && line[i + 1] == '"' -> { cur.append('"'); i++ }
+                c == '"' -> quoted = !quoted
+                c == ',' && !quoted -> { out += cur.toString(); cur.clear() }
+                else -> cur.append(c)
+            }
+            i++
+        }
+        out += cur.toString()
+        return out
+    }
+}
