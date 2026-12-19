@@ -18,8 +18,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -132,18 +130,19 @@ fun ParcelviaApp(initialImportText: String? = null, initialParcelId: Long? = nul
                     Scaffold(
                         snackbarHost = { SnackbarHost(snackbarHost) },
                         bottomBar = {
-                            if (state.screen is Screen.Tab) NavigationBar {
+                            if (state.screen is Screen.Tab) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                                 val items = listOf(
-                                    Triple(Icons.Filled.Home, R.string.nav_home, 0),
-                                    Triple(Icons.Filled.Inventory2, R.string.nav_parcels, 1),
-                                    Triple(Icons.Filled.CalendarMonth, R.string.nav_calendar, 2),
-                                    Triple(Icons.Filled.Settings, R.string.nav_settings, 3),
+                                    Triple(PIcons.Home, R.string.nav_home, 0),
+                                    Triple(PIcons.Parcel, R.string.nav_parcels, 1),
+                                    Triple(PIcons.Calendar, R.string.nav_calendar, 2),
+                                    Triple(PIcons.Sliders, R.string.nav_settings, 3),
                                 )
                                 items.forEach { (icon, label, index) ->
                                     NavigationBarItem(
                                         selected = tab == index,
                                         onClick = { state.screen = Screen.Tab(index) },
-                                        icon = { Icon(icon, contentDescription = stringResource(label)) },
+                                        icon = { Icon(icon, contentDescription = stringResource(label),
+                                            modifier = Modifier.size(24.dp)) },
                                         label = { Text(stringResource(label)) })
                                 }
                             }
@@ -237,16 +236,18 @@ private fun AddFab(state: AppState) {
                 if (intent.resolveActivity(context.packageManager) != null) {
                     context.startActivity(intent)
                 } else state.snackbar = scanFailed
-            }) { Icon(Icons.Filled.QrCodeScanner, contentDescription = stringResource(R.string.scan)) }
+            }) { Icon(PIcons.Scan, contentDescription = stringResource(R.string.scan)) }
             SmallFloatingActionButton(onClick = { expanded = false; state.screen = Screen.Import() }) {
-                Icon(Icons.Filled.ContentPaste, contentDescription = stringResource(R.string.import_text))
+                Icon(PIcons.Paste, contentDescription = stringResource(R.string.import_text))
             }
             SmallFloatingActionButton(onClick = { expanded = false; state.screen = Screen.Edit(null) }) {
-                Icon(Icons.Filled.Edit, contentDescription = stringResource(R.string.add_parcel))
+                Icon(PIcons.Edit, contentDescription = stringResource(R.string.add_parcel))
             }
         }
-        FloatingActionButton(onClick = { expanded = !expanded }) {
-            Icon(if (expanded) Icons.Filled.Close else Icons.Filled.Add,
+        FloatingActionButton(onClick = { expanded = !expanded },
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary) {
+            Icon(if (expanded) PIcons.Close else PIcons.Add,
                 contentDescription = stringResource(R.string.add_parcel))
         }
     }
@@ -260,6 +261,13 @@ private fun Onboarding(state: AppState, settings: Settings) {
         ActivityResultContracts.RequestPermission()) { }
     LazyColumn(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
+            Box(Modifier.size(88.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center) {
+                Icon(PIcons.Parcel, contentDescription = null, Modifier.size(46.dp),
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+            Spacer(Modifier.height(4.dp))
             Text(stringResource(R.string.onboarding_title), style = MaterialTheme.typography.headlineLarge,
                 fontWeight = FontWeight.Bold)
             Text(stringResource(R.string.tagline), style = MaterialTheme.typography.titleMedium,
@@ -289,11 +297,11 @@ private fun Onboarding(state: AppState, settings: Settings) {
         item {
             Button(onClick = {
                 scope.launch { state.settingsStore.update({ it.copy(onboarded = true) }, settings) }
-            }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.onboarding_start)) }
+            }, Modifier.fillMaxWidth().height(54.dp)) { Text(stringResource(R.string.onboarding_start)) }
             OutlinedButton(onClick = {
                 scope.launch { state.settingsStore.update({ it.copy(onboarded = true) }, settings) }
                 state.screen = Screen.Import()
-            }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.onboarding_import)) }
+            }, Modifier.fillMaxWidth().height(54.dp)) { Text(stringResource(R.string.onboarding_import)) }
         }
     }
 }
@@ -518,7 +526,7 @@ private fun ParcelsScreen(state: AppState, parcels: List<ParcelEntity>, labelNam
     Column(Modifier.fillMaxSize()) {
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(16.dp),
             placeholder = { Text(stringResource(R.string.search_hint)) },
-            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) }, singleLine = true)
+            leadingIcon = { Icon(PIcons.Search, contentDescription = null) }, singleLine = true)
         LazyRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val filters = listOf(R.string.filter_all, R.string.filter_incoming, R.string.filter_sent,
                 R.string.filter_returns, R.string.filter_favorites, R.string.filter_archived,
