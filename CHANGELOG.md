@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.2-alpha — 2026-12-19
+Detección automática de paquetería en vivo: al escribir/pegar el número en
+Añadir/Editar se selecciona sola la transportista más probable, con insignia
+de nombre y confianza, alternativas de un toque en formatos ambiguos (números
+españoles solapados) y respeto a la elección manual hasta borrar/sustituir el
+número. Prefijos inconfundibles (1Z, TBA, LP, YT, 4PX, PK, FV...) detectan
+antes de completar el número; pegar un enlace o una frase extrae el número
+limpio. Importar detecta en vivo al pegar, sin botón, con corrección de
+paquetería por candidato. Tests JVM nuevos de detección automática.
+Notas en docs/releases/v0.2.2-alpha.md.
+
 ## 0.2.0-alpha — 2026-12-19
 Parcelvia 100% tuya: 97 funciones nuevas de
 personalización, mapa OpenStreetMap, actualizador GitHub y notificaciones
