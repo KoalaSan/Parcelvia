@@ -12,8 +12,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -69,7 +67,7 @@ fun DetailScreen(state: AppState, id: Long, apiKeys: Map<String, String>) {
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { state.screen = Screen.Tab(1) }) {
-                    Icon(Icons.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
+                    Icon(PIcons.Back, contentDescription = stringResource(R.string.action_back))
                 }
                 CarrierAvatar(p.carrierId, carrier.name, settings, 48)
                 Spacer(Modifier.width(10.dp))
@@ -80,7 +78,7 @@ fun DetailScreen(state: AppState, id: Long, apiKeys: Map<String, String>) {
                 IconButton(onClick = {
                     scope.launch { state.repo.save(p.copy(favorite = !p.favorite), isNew = false) }
                 }) {
-                    Icon(if (p.favorite) Icons.Filled.Star else Icons.Filled.StarBorder,
+                    Icon(if (p.favorite) PIcons.StarFilled else PIcons.Star,
                         contentDescription = stringResource(R.string.action_favorite))
                 }
             }
@@ -143,7 +141,7 @@ fun DetailScreen(state: AppState, id: Long, apiKeys: Map<String, String>) {
                     }
                 }, enabled = !refreshing) {
                     if (refreshing) CircularProgressIndicator(Modifier.size(18.dp))
-                    else Icon(Icons.Filled.Refresh, contentDescription = null)
+                    else Icon(PIcons.Refresh, contentDescription = null)
                     Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.action_refresh))
                 }
                 carrier.trackingUrl(p.trackingNumber)?.let { url ->
@@ -166,7 +164,7 @@ fun DetailScreen(state: AppState, id: Long, apiKeys: Map<String, String>) {
                         type = "text/plain"; putExtra(Intent.EXTRA_TEXT, shareText)
                     }
                     context.startActivity(Intent.createChooser(send, null))
-                }) { Icon(Icons.Filled.Share, contentDescription = stringResource(R.string.action_share)) }
+                }) { Icon(PIcons.Share, contentDescription = stringResource(R.string.action_share)) }
             }
         }
         item {
@@ -225,7 +223,7 @@ fun DetailScreen(state: AppState, id: Long, apiKeys: Map<String, String>) {
                 }
             }
         }
-        item { SectionTitle(stringResource(R.string.detail_timeline)) }
+        item { SectionTitle(stringResource(R.string.detail_timeline), PIcons.Clock) }
         if (events.isEmpty()) {
             item { Text(stringResource(R.string.detail_no_events)) }
         } else {
@@ -372,7 +370,7 @@ fun EditScreen(state: AppState, id: Long?, prefillNumber: String) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { state.screen = if (id != null) Screen.Detail(id) else Screen.Tab(1) }) {
-                    Icon(Icons.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
+                    Icon(PIcons.Back, contentDescription = stringResource(R.string.action_back))
                 }
                 Text(stringResource(if (id == null) R.string.add_parcel else R.string.action_edit),
                     style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
@@ -390,7 +388,7 @@ fun EditScreen(state: AppState, id: Long?, prefillNumber: String) {
                         item {
                             FilterChip(selected = carrierId == carrier.id,
                                 onClick = { carrierId = carrier.id; manualCarrier = true },
-                                leadingIcon = { Icon(Icons.Filled.CheckCircle, contentDescription = null) },
+                                leadingIcon = { Icon(PIcons.CheckCircle, contentDescription = null) },
                                 label = { Text(stringResource(R.string.detected_carrier,
                                     carrier.name, best.confidence)) })
                         }
@@ -471,7 +469,7 @@ fun EditScreen(state: AppState, id: Long?, prefillNumber: String) {
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(onClick = { photoPicker.launch("image/*") }) {
-                    Icon(Icons.Filled.PhotoLibrary, contentDescription = null)
+                    Icon(PIcons.Photo, contentDescription = null)
                     Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.photo_pick))
                 }
                 if (photoUri != null) {
