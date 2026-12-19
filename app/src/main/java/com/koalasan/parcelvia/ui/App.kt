@@ -2,16 +2,22 @@ package com.koalasan.parcelvia.ui
 
 import android.Manifest
 import android.content.Intent
+import android.net.Uri
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -30,7 +36,11 @@ import com.koalasan.parcelvia.core.model.Direction
 import com.koalasan.parcelvia.core.model.ParcelStatus
 import com.koalasan.parcelvia.data.Repository
 import com.koalasan.parcelvia.providers.Carriers
+import com.koalasan.parcelvia.BuildConfig
+import com.koalasan.parcelvia.sync.Notifications
 import com.koalasan.parcelvia.sync.SyncScheduler
+import com.koalasan.parcelvia.update.ReleaseInfo
+import com.koalasan.parcelvia.update.UpdateChecker
 import kotlinx.coroutines.launch
 
 sealed interface Screen {
@@ -38,15 +48,19 @@ sealed interface Screen {
     data class Detail(val id: Long) : Screen
     data class Edit(val id: Long?, val prefillNumber: String = "") : Screen
     data class Import(val initialText: String = "") : Screen
+    data class Map(val id: Long) : Screen
 }
 
 class AppState(val repo: Repository, val settingsStore: SettingsStore) {
     var screen by mutableStateOf<Screen>(Screen.Tab(0))
     var snackbar by mutableStateOf<String?>(null)
+    var undoAction by mutableStateOf<(() -> Unit)?>(null)
+    var checkUpdatesSignal by mutableStateOf(0)
 }
 
 @Composable
-fun ParcelviaApp(initialImportText: String? = null, initialParcelId: Long? = null) {
+fun ParcelviaApp(initialImportText: String? = null, initialParcelId: Long? = null,
+    initialShortcut: String? = null) {
     val context = LocalContext.current
     val state = remember { AppState(Repository(context.applicationContext), SettingsStore(context.applicationContext)) }
     val settings by state.settingsStore.settings.collectAsState(initial = null)
@@ -59,14 +73,52 @@ fun ParcelviaApp(initialImportText: String? = null, initialParcelId: Long? = nul
         when {
             initialParcelId != null -> state.screen = Screen.Detail(initialParcelId)
             !initialImportText.isNullOrBlank() -> state.screen = Screen.Import(initialImportText)
+            initialShortcut == "add" -> state.screen = Screen.Edit(null)
+            initialShortcut == "import" -> state.screen = Screen.Import()
+            initialShortcut == "search" -> state.screen = Screen.Tab(1)
         }
     }
+    val undoLabel = stringResource(R.string.action_undo)
     LaunchedEffect(state.snackbar) {
-        state.snackbar?.let { snackbarHost.showSnackbar(it); state.snackbar = null }
+        state.snackbar?.let { message ->
+            val undo = state.undoAction
+            val result = if (undo != null) {
+                snackbarHost.showSnackbar(message, actionLabel = undoLabel,
+                    duration = SnackbarDuration.Long)
+            } else snackbarHost.showSnackbar(message)
+            if (result == SnackbarResult.ActionPerformed) undo?.invoke()
+            state.snackbar = null; state.undoAction = null
+        }
     }
     val currentSettings = settings
     LaunchedEffect(currentSettings?.refreshHours) {
         currentSettings?.let { SyncScheduler.schedule(context, it.refreshHours) }
+    }
+    LaunchedEffect(currentSettings?.autoBackup) {
+        if (currentSettings?.autoBackup == true) {
+            runCatching { state.repo.writeAutoBackup() }
+        }
+    }
+    var updateInfo by remember { mutableStateOf<ReleaseInfo?>(null) }
+    var downloadProgress by remember { mutableStateOf<Float?>(null) }
+    val scope = rememberCoroutineScope()
+    val upToDateMsg = stringResource(R.string.update_up_to_date)
+    LaunchedEffect(currentSettings?.autoUpdateCheck) {
+        if (currentSettings?.autoUpdateCheck == true) {
+            val info = UpdateChecker.check(BuildConfig.VERSION_CODE)
+            if (info != null) {
+                updateInfo = info
+                if (currentSettings.notifUpdates && currentSettings.notifications) {
+                    Notifications.notifyUpdateAvailable(context, info.tag)
+                }
+            }
+        }
+    }
+    LaunchedEffect(state.checkUpdatesSignal) {
+        if (state.checkUpdatesSignal > 0) {
+            val info = UpdateChecker.check(BuildConfig.VERSION_CODE)
+            if (info != null) updateInfo = info else state.snackbar = upToDateMsg
+        }
     }
 
     ParcelviaTheme(currentSettings ?: Settings()) {
@@ -103,20 +155,69 @@ fun ParcelviaApp(initialImportText: String? = null, initialParcelId: Long? = nul
                         Box(Modifier.padding(padding)) {
                             when (val screen = state.screen) {
                                 is Screen.Tab -> when (screen.index) {
-                                    0 -> HomeScreen(state, parcels!!)
-                                    1 -> ParcelsScreen(state, parcels!!, labels.map { it.name })
-                                    2 -> CalendarScreen(state, parcels!!)
+                                    0 -> HomeScreen(state, parcels!!, currentSettings)
+                                    1 -> ParcelsScreen(state, parcels!!, labels.map { it.name }, currentSettings)
+                                    2 -> CalendarScreen(state, parcels!!, currentSettings)
                                     else -> SettingsScreen(state, currentSettings, apiKeys)
                                 }
                                 is Screen.Detail -> DetailScreen(state, screen.id, apiKeys)
                                 is Screen.Edit -> EditScreen(state, screen.id, screen.prefillNumber)
                                 is Screen.Import -> ImportScreen(state, screen.initialText)
+                                is Screen.Map -> MapScreen(state, screen.id)
                             }
                         }
                     }
                 }
             }
         }
+    }
+    updateInfo?.let { info ->
+        AlertDialog(
+            onDismissRequest = { if (downloadProgress == null) updateInfo = null },
+            title = { Text(stringResource(R.string.update_available_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(info.name, fontWeight = FontWeight.Bold)
+                    Text(info.notes.ifBlank { stringResource(R.string.update_no_notes) },
+                        style = MaterialTheme.typography.bodyMedium)
+                    downloadProgress?.let { progress ->
+                        LinearProgressIndicator(progress = { progress },
+                            modifier = Modifier.fillMaxWidth())
+                        Text(stringResource(R.string.update_downloading, (progress * 100).toInt()))
+                    }
+                    if (!UpdateChecker.canInstall(context)) {
+                        Text(stringResource(R.string.update_unknown_sources),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    if (!UpdateChecker.canInstall(context)) {
+                        context.startActivity(UpdateChecker.unknownSourcesIntent(context))
+                    } else {
+                        scope.launch {
+                            downloadProgress = 0f
+                            val file = UpdateChecker.download(context, info) { downloadProgress = it }
+                            downloadProgress = null
+                            if (file != null) {
+                                UpdateChecker.install(context, file)
+                                updateInfo = null
+                            } else state.snackbar = upToDateMsg
+                        }
+                    }
+                }, enabled = downloadProgress == null) {
+                    Text(stringResource(R.string.update_now))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { updateInfo = null },
+                    enabled = downloadProgress == null) {
+                    Text(stringResource(R.string.update_later))
+                }
+            },
+        )
     }
     BackHandler(state.screen !is Screen.Tab) { state.screen = Screen.Tab(0) }
 }
@@ -170,6 +271,9 @@ private fun Onboarding(state: AppState, settings: Settings) {
         item { ThemePicker(state, settings) }
         item { FrequencyPicker(state, settings) }
         item {
+            Text(stringResource(R.string.notif_permission_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.settings_notifications), Modifier.weight(1f))
                 Switch(checked = settings.notifications, onCheckedChange = { v ->
@@ -250,37 +354,90 @@ fun FrequencyPicker(state: AppState, settings: Settings) {
 }
 
 @Composable
-private fun HomeScreen(state: AppState, parcels: List<ParcelEntity>) {
+private fun HomeScreen(state: AppState, parcels: List<ParcelEntity>, settings: Settings) {
     val active = parcels.filter { !it.archived }
+    val hour = remember { java.time.LocalTime.now().hour }
+    val greetingRes = when (Personal.greeting(hour)) {
+        Greeting.MORNING -> R.string.greeting_morning
+        Greeting.AFTERNOON -> R.string.greeting_afternoon
+        Greeting.EVENING -> R.string.greeting_evening
+        Greeting.NIGHT -> R.string.greeting_night
+    }
+    val outCount = active.count {
+        ParcelStatus.from(it.status) in listOf(ParcelStatus.OUT_FOR_DELIVERY, ParcelStatus.AVAILABLE_PICKUP) }
+    val issueCount = active.count { ParcelStatus.from(it.status).isIssue }
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        verticalArrangement = Arrangement.spacedBy(
+            if (settings.density == DensityMode.COMPACT) 6.dp else 10.dp)) {
         item {
             Spacer(Modifier.height(16.dp))
-            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineLarge,
-                fontWeight = FontWeight.Bold)
-            Text(stringResource(R.string.tagline), color = MaterialTheme.colorScheme.primary)
+            Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Avatar(settings.profileName.ifBlank { "Koala" }, settings.avatarColor, 52)
+                Column {
+                    Text(
+                        if (settings.profileName.isBlank()) stringResource(greetingRes)
+                        else stringResource(R.string.greeting_name, stringResource(greetingRes), settings.profileName),
+                        style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.home_summary, outCount,
+                        active.count { !ParcelStatus.from(it.status).isFinal }, issueCount),
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.bodyMedium)
+                    if (settings.city.isNotBlank()) {
+                        Text(settings.city, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
         }
         if (active.isEmpty()) {
             item { EmptyState(stringResource(R.string.home_empty_title), stringResource(R.string.home_empty_body)) }
         } else {
-            item {
-                Card(Modifier.fillMaxWidth()) {
-                    Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Stat(stringResource(R.string.stats_active), active.count { !ParcelStatus.from(it.status).isFinal })
-                        Stat(stringResource(R.string.stats_delivered), parcels.count { ParcelStatus.from(it.status) == ParcelStatus.DELIVERED })
-                        Stat(stringResource(R.string.stats_total), parcels.size)
+            val hidden = Personal.parseHidden(settings.homeHidden)
+            Personal.parseOrder(settings.homeOrder).filter { it !in hidden }.forEach { section ->
+                when (section) {
+                    HomeSection.STATS -> item(key = "stats") {
+                        Card(Modifier.fillMaxWidth()) {
+                            Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Stat(stringResource(R.string.stats_active), active.count { !ParcelStatus.from(it.status).isFinal })
+                                Stat(stringResource(R.string.stats_delivered), parcels.count { ParcelStatus.from(it.status) == ParcelStatus.DELIVERED })
+                                Stat(stringResource(R.string.stats_total), parcels.size)
+                            }
+                            val delivered = parcels.filter { ParcelStatus.from(it.status) == ParcelStatus.DELIVERED }
+                            val nowMs = System.currentTimeMillis()
+                            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(stringResource(R.string.stats_month,
+                                    Personal.deliveredThisMonth(delivered.map { it.updatedAt }, nowMs)),
+                                    style = MaterialTheme.typography.bodyMedium)
+                                Personal.averageDeliveryDays(delivered.map { it.createdAt to it.updatedAt })?.let {
+                                    Text(stringResource(R.string.stats_avg_days, it),
+                                        style = MaterialTheme.typography.bodyMedium)
+                                }
+                                Personal.mostUsedCarrier(parcels.map { it.carrierId })?.let {
+                                    Text(stringResource(R.string.stats_top_carrier, Carriers.byId(it).name),
+                                        style = MaterialTheme.typography.bodyMedium)
+                                }
+                                Text(stringResource(R.string.stats_week,
+                                    Personal.deliveriesLast7Days(delivered.map { it.updatedAt }, nowMs)),
+                                    style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
                     }
+                    HomeSection.OUT -> homeSection(this, state, settings, R.string.home_out_for_delivery, active.filter {
+                        ParcelStatus.from(it.status) in listOf(ParcelStatus.OUT_FOR_DELIVERY, ParcelStatus.AVAILABLE_PICKUP) })
+                    HomeSection.UPCOMING -> homeSection(this, state, settings, R.string.home_upcoming,
+                        active.filter { it.estimatedDelivery != null && !ParcelStatus.from(it.status).isFinal }
+                            .sortedBy { it.estimatedDelivery }.take(5))
+                    HomeSection.ISSUES -> homeSection(this, state, settings, R.string.home_issues,
+                        active.filter { ParcelStatus.from(it.status).isIssue })
+                    HomeSection.TRANSIT -> homeSection(this, state, settings, R.string.home_in_transit, active.filter {
+                        ParcelStatus.from(it.status) in listOf(ParcelStatus.IN_TRANSIT, ParcelStatus.CUSTOMS,
+                            ParcelStatus.DISTRIBUTION, ParcelStatus.PICKED_UP) })
+                    HomeSection.RECENT -> homeSection(this, state, settings, R.string.home_recent,
+                        active.sortedByDescending { it.updatedAt }.take(5))
                 }
             }
-            homeSection(this, state, R.string.home_out_for_delivery, active.filter {
-                ParcelStatus.from(it.status) in listOf(ParcelStatus.OUT_FOR_DELIVERY, ParcelStatus.AVAILABLE_PICKUP) })
-            homeSection(this, state, R.string.home_upcoming, active.filter { it.estimatedDelivery != null && !ParcelStatus.from(it.status).isFinal }
-                .sortedBy { it.estimatedDelivery }.take(5))
-            homeSection(this, state, R.string.home_issues, active.filter { ParcelStatus.from(it.status).isIssue })
-            homeSection(this, state, R.string.home_in_transit, active.filter {
-                ParcelStatus.from(it.status) in listOf(ParcelStatus.IN_TRANSIT, ParcelStatus.CUSTOMS,
-                    ParcelStatus.DISTRIBUTION, ParcelStatus.PICKED_UP) })
-            homeSection(this, state, R.string.home_recent, active.sortedByDescending { it.updatedAt }.take(5))
         }
         item { Spacer(Modifier.height(88.dp)) }
     }
@@ -295,10 +452,42 @@ private fun Stat(label: String, value: Int) {
 }
 
 @Composable
-private fun ParcelsScreen(state: AppState, parcels: List<ParcelEntity>, labelNames: List<String>) {
+private fun quickHandler(state: AppState, parcel: ParcelEntity): (String) -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val archivedMsg = stringResource(R.string.quick_archived)
+    val deliveredMsg = stringResource(R.string.quick_delivered)
+    return { action ->
+        when (action) {
+            "open" -> Carriers.byId(parcel.carrierId).trackingUrl(parcel.trackingNumber)?.let { url ->
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            }
+            "delivered" -> scope.launch {
+                state.repo.setManualStatus(parcel, ParcelStatus.DELIVERED)
+                state.snackbar = deliveredMsg
+            }
+            "archive" -> scope.launch {
+                state.repo.save(parcel.copy(archived = true), isNew = false)
+                state.undoAction = {
+                    scope.launch { state.repo.save(parcel.copy(archived = false), isNew = false) }
+                }
+                state.snackbar = archivedMsg
+            }
+        }
+    }
+}
+
+@Composable
+private fun ParcelsScreen(state: AppState, parcels: List<ParcelEntity>, labelNames: List<String>, settings: Settings) {
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(0) }
     var labelFilter by remember { mutableStateOf<String?>(null) }
+    var carrierFilter by remember { mutableStateOf<String?>(null) }
+    var selectionMode by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    val scope = rememberCoroutineScope()
+    val archivedMsg = stringResource(R.string.quick_archived)
+    val deletedMsg = stringResource(R.string.quick_deleted)
     val filtered = parcels.filter { parcel ->
         val matchesFilter = when (filter) {
             1 -> !parcel.archived && Direction.from(parcel.direction) == Direction.INCOMING
@@ -306,14 +495,25 @@ private fun ParcelsScreen(state: AppState, parcels: List<ParcelEntity>, labelNam
             3 -> !parcel.archived && Direction.from(parcel.direction) == Direction.RETURN
             4 -> !parcel.archived && parcel.favorite
             5 -> parcel.archived
+            6 -> !parcel.archived && ParcelStatus.from(parcel.status).isIssue
             else -> !parcel.archived
         }
         val q = query.trim().lowercase()
         val matchesQuery = q.isEmpty() || parcel.name.lowercase().contains(q) ||
             parcel.trackingNumber.lowercase().contains(q) ||
+            parcel.notes.lowercase().contains(q) ||
+            parcel.labelList.any { it.lowercase().contains(q) } ||
             Carriers.byId(parcel.carrierId).name.lowercase().contains(q)
         val matchesLabel = labelFilter == null || parcel.labelList.contains(labelFilter)
-        matchesFilter && matchesQuery && matchesLabel
+        val matchesCarrier = carrierFilter == null || parcel.carrierId == carrierFilter
+        matchesFilter && matchesQuery && matchesLabel && matchesCarrier
+    }.let { list ->
+        when (settings.sortMode) {
+            SortMode.RECENT -> list.sortedByDescending { it.updatedAt }
+            SortMode.ETA -> list.sortedBy { it.estimatedDelivery ?: Long.MAX_VALUE }
+            SortMode.NAME -> list.sortedBy { it.name.lowercase() }
+            SortMode.CARRIER -> list.sortedBy { Carriers.byId(it.carrierId).name }
+        }
     }
     Column(Modifier.fillMaxSize()) {
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(16.dp),
@@ -321,10 +521,47 @@ private fun ParcelsScreen(state: AppState, parcels: List<ParcelEntity>, labelNam
             leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) }, singleLine = true)
         LazyRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val filters = listOf(R.string.filter_all, R.string.filter_incoming, R.string.filter_sent,
-                R.string.filter_returns, R.string.filter_favorites, R.string.filter_archived)
+                R.string.filter_returns, R.string.filter_favorites, R.string.filter_archived,
+                R.string.filter_issues)
             items(filters.withIndex().toList()) { (index, label) ->
                 FilterChip(selected = filter == index, onClick = { filter = index },
                     label = { Text(stringResource(label)) })
+            }
+        }
+        LazyRow(Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val sortOptions = listOf(SortMode.RECENT to R.string.sort_recent, SortMode.ETA to R.string.sort_eta,
+                SortMode.NAME to R.string.sort_name, SortMode.CARRIER to R.string.sort_carrier)
+            items(sortOptions) { (mode, label) ->
+                FilterChip(selected = settings.sortMode == mode, onClick = {
+                    scope.launch { state.settingsStore.update({ it.copy(sortMode = mode) }, settings) }
+                }, label = { Text(stringResource(label)) })
+            }
+            item {
+                FilterChip(selected = settings.gridView, onClick = {
+                    scope.launch { state.settingsStore.update({ it.copy(gridView = !it.gridView) }, settings) }
+                }, label = { Text(stringResource(R.string.view_grid)) })
+            }
+            item {
+                FilterChip(selected = settings.groupByStatus, onClick = {
+                    scope.launch { state.settingsStore.update({ it.copy(groupByStatus = !it.groupByStatus) }, settings) }
+                }, label = { Text(stringResource(R.string.view_group)) })
+            }
+            item {
+                FilterChip(selected = selectionMode, onClick = {
+                    selectionMode = !selectionMode; selected = emptySet()
+                }, label = { Text(stringResource(R.string.selection_mode)) })
+            }
+        }
+        val carrierIds = parcels.map { it.carrierId }.distinct()
+        if (carrierIds.size > 1) {
+            LazyRow(Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(carrierIds) { carrierId ->
+                    FilterChip(selected = carrierFilter == carrierId,
+                        onClick = { carrierFilter = if (carrierFilter == carrierId) null else carrierId },
+                        label = { Text(Carriers.byId(carrierId).name) })
+                }
             }
         }
         if (labelNames.isNotEmpty()) {
@@ -337,12 +574,64 @@ private fun ParcelsScreen(state: AppState, parcels: List<ParcelEntity>, labelNam
                 }
             }
         }
+        if (selectionMode && selected.isNotEmpty()) {
+            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val chosen = parcels.filter { it.id in selected }
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        chosen.forEach { state.repo.save(it.copy(archived = true), isNew = false) }
+                        state.undoAction = { scope.launch {
+                            chosen.forEach { state.repo.save(it.copy(archived = false), isNew = false) } } }
+                        state.snackbar = archivedMsg
+                        selected = emptySet(); selectionMode = false
+                    }
+                }) { Text(stringResource(R.string.action_archive)) }
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        chosen.forEach { state.repo.delete(it) }
+                        state.snackbar = deletedMsg
+                        selected = emptySet(); selectionMode = false
+                    }
+                }) { Text(stringResource(R.string.action_delete)) }
+            }
+        }
         if (filtered.isEmpty()) {
             EmptyState(stringResource(R.string.nav_parcels), stringResource(R.string.parcels_empty))
+        } else if (settings.gridView) {
+            LazyVerticalGrid(GridCells.Fixed(2), Modifier.padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                gridItems(filtered, key = { it.id }) { parcel ->
+                    ParcelCard(parcel, settings, quickHandler(state, parcel)) {
+                        if (selectionMode) {
+                            selected = if (parcel.id in selected) selected - parcel.id else selected + parcel.id
+                        } else state.screen = Screen.Detail(parcel.id)
+                    }
+                }
+            }
         } else {
             LazyColumn(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(filtered, key = { it.id }) { parcel ->
-                    ParcelCard(parcel) { state.screen = Screen.Detail(parcel.id) }
+                if (settings.groupByStatus) {
+                    filtered.groupBy { ParcelStatus.from(it.status) }.forEach { (status, list) ->
+                        item(key = "group-${status.name}") {
+                            SectionTitle(stringResource(statusLabelRes(status)))
+                        }
+                        items(list, key = { it.id }) { parcel ->
+                            ParcelRow(state, parcel, settings, selectionMode, parcel.id in selected) {
+                                if (selectionMode) {
+                                    selected = if (parcel.id in selected) selected - parcel.id else selected + parcel.id
+                                } else state.screen = Screen.Detail(parcel.id)
+                            }
+                        }
+                    }
+                } else {
+                    items(filtered, key = { it.id }) { parcel ->
+                        ParcelRow(state, parcel, settings, selectionMode, parcel.id in selected) {
+                            if (selectionMode) {
+                                selected = if (parcel.id in selected) selected - parcel.id else selected + parcel.id
+                            } else state.screen = Screen.Detail(parcel.id)
+                        }
+                    }
                 }
                 item { Spacer(Modifier.height(88.dp)) }
             }
@@ -351,13 +640,36 @@ private fun ParcelsScreen(state: AppState, parcels: List<ParcelEntity>, labelNam
 }
 
 @Composable
-private fun CalendarScreen(state: AppState, parcels: List<ParcelEntity>) {
+private fun ParcelRow(state: AppState, parcel: ParcelEntity, settings: Settings,
+    selectionMode: Boolean, isSelected: Boolean, onClick: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (selectionMode) {
+            Checkbox(checked = isSelected, onCheckedChange = { onClick() })
+        }
+        Box(Modifier.weight(1f)) {
+            ParcelCard(parcel, settings, quickHandler(state, parcel), onClick)
+        }
+    }
+}
+
+@Composable
+private fun CalendarScreen(state: AppState, parcels: List<ParcelEntity>, settings: Settings) {
     val active = parcels.filter { !it.archived && !ParcelStatus.from(it.status).isFinal }
     val now = System.currentTimeMillis()
     val withDate = active.filter { it.estimatedDelivery != null }.sortedBy { it.estimatedDelivery }
     val overdue = withDate.filter { it.estimatedDelivery!! < now - 86_400_000L }
     val upcoming = withDate - overdue.toSet()
     val noDate = active.filter { it.estimatedDelivery == null }
+    val reminders = Personal.parseReminders(settings.reminders)
+    val reminderParcels = parcels.filter { it.id in reminders.keys && !it.archived }
+    val today = remember { java.time.LocalDate.now() }
+    var selectedDay by remember { mutableStateOf(today) }
+    val etaDays = remember(withDate) {
+        withDate.map {
+            java.time.Instant.ofEpochMilli(it.estimatedDelivery!!)
+                .atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        }.toSet()
+    }
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
@@ -367,29 +679,102 @@ private fun CalendarScreen(state: AppState, parcels: List<ParcelEntity>) {
             Text(stringResource(R.string.estimated_note), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        item {
+            // Mes actual con punto en días con entrega estimada.
+            val first = today.withDayOfMonth(1)
+            val daysInMonth = today.lengthOfMonth()
+            val leadingBlanks = first.dayOfWeek.value - 1
+            Column {
+                Text(formatDate(today.atStartOfDay(java.time.ZoneId.systemDefault())
+                    .toInstant().toEpochMilli()),
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                val cells = (List(leadingBlanks) { null } + (1..daysInMonth).map { first.withDayOfMonth(it) })
+                cells.chunked(7).forEach { week ->
+                    Row(Modifier.fillMaxWidth()) {
+                        week.forEach { day ->
+                            Box(Modifier.weight(1f).height(44.dp), contentAlignment = Alignment.Center) {
+                                if (day != null) {
+                                    val isSelected = day == selectedDay
+                                    Surface(
+                                        shape = androidx.compose.foundation.shape.CircleShape,
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary
+                                            else androidx.compose.ui.graphics.Color.Transparent,
+                                        modifier = Modifier.size(38.dp),
+                                        onClick = { selectedDay = day }) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center) {
+                                            Text(day.dayOfMonth.toString(),
+                                                color = if (isSelected) MaterialTheme.colorScheme.onPrimary
+                                                    else MaterialTheme.colorScheme.onSurface,
+                                                style = MaterialTheme.typography.bodyMedium)
+                                            if (day in etaDays) {
+                                                Box(Modifier.size(5.dp)
+                                                    .clip(androidx.compose.foundation.shape.CircleShape)
+                                                    .background(if (isSelected)
+                                                        MaterialTheme.colorScheme.onPrimary
+                                                        else MaterialTheme.colorScheme.primary))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        repeat(7 - week.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+        val dayParcels = withDate.filter {
+            java.time.Instant.ofEpochMilli(it.estimatedDelivery!!)
+                .atZone(java.time.ZoneId.systemDefault()).toLocalDate() == selectedDay
+        }
+        if (dayParcels.isNotEmpty()) {
+            item { SectionTitle(stringResource(R.string.calendar_day, formatDate(
+                selectedDay.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()))) }
+            items(dayParcels, key = { "day-${it.id}" }) {
+                ParcelCard(it, settings, quickHandler(state, it)) { state.screen = Screen.Detail(it.id) }
+            }
+        }
+        if (reminderParcels.isNotEmpty()) {
+            item { SectionTitle(stringResource(R.string.calendar_reminders)) }
+            items(reminderParcels, key = { "rem-${it.id}" }) { parcel ->
+                Column {
+                    Text(stringResource(R.string.reminder_on, formatDate(
+                        java.time.LocalDate.ofEpochDay(reminders[parcel.id] ?: 0)
+                            .atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli())),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary)
+                    ParcelCard(parcel, settings, quickHandler(state, parcel)) {
+                        state.screen = Screen.Detail(parcel.id) }
+                }
+            }
+        }
         if (active.isEmpty()) item {
             EmptyState(stringResource(R.string.nav_calendar), stringResource(R.string.calendar_empty))
         }
         if (overdue.isNotEmpty()) {
             item { SectionTitle(stringResource(R.string.calendar_overdue)) }
-            items(overdue, key = { "o-${it.id}" }) { ParcelCard(it) { state.screen = Screen.Detail(it.id) } }
+            items(overdue, key = { "o-${it.id}" }) {
+                ParcelCard(it, settings, quickHandler(state, it)) { state.screen = Screen.Detail(it.id) } }
         }
         upcoming.groupBy { formatDate(it.estimatedDelivery!!) }.forEach { (day, list) ->
             item { SectionTitle(day) }
-            items(list, key = { "u-${it.id}" }) { ParcelCard(it) { state.screen = Screen.Detail(it.id) } }
+            items(list, key = { "u-${it.id}" }) {
+                ParcelCard(it, settings, quickHandler(state, it)) { state.screen = Screen.Detail(it.id) } }
         }
         if (noDate.isNotEmpty()) {
             item { SectionTitle(stringResource(R.string.calendar_no_date)) }
-            items(noDate, key = { "n-${it.id}" }) { ParcelCard(it) { state.screen = Screen.Detail(it.id) } }
+            items(noDate, key = { "n-${it.id}" }) {
+                ParcelCard(it, settings, quickHandler(state, it)) { state.screen = Screen.Detail(it.id) } }
         }
         item { Spacer(Modifier.height(88.dp)) }
     }
 }
 
-private fun homeSection(scope: LazyListScope, state: AppState, titleRes: Int, list: List<ParcelEntity>) {
+private fun homeSection(scope: LazyListScope, state: AppState, settings: Settings, titleRes: Int, list: List<ParcelEntity>) {
     if (list.isEmpty()) return
     scope.item { SectionTitle(stringResource(titleRes)) }
     scope.items(list, key = { "$titleRes-${it.id}" }) { parcel ->
-        ParcelCard(parcel) { state.screen = Screen.Detail(parcel.id) }
+        ParcelCard(parcel, settings, quickHandler(state, parcel)) { state.screen = Screen.Detail(parcel.id) }
     }
 }
