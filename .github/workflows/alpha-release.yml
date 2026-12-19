@@ -52,7 +52,10 @@ jobs:
             echo "Sin secrets de firma alfa: se usa la firma debug del runner"
           fi
       - name: Unit tests and debug APK
-        run: chmod +x gradlew && ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace
+        run: |
+          chmod +x gradlew
+          set -o pipefail
+          ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace 2>&1 | tee build.log || { grep -E '^e: |FAILED|error:|What went wrong' -A2 build.log | head -60 | while IFS= read -r l; do echo "::error::${l//%/%25}"; done; exit 1; }
       - name: Stage APK
         id: stage
         run: |
