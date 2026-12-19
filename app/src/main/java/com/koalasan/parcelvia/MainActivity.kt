@@ -32,7 +32,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val sharedText = extractSharedText(intent)
         val parcelId = intent?.getLongExtra("parcelId", -1L)?.takeIf { it > 0 }
-        setContent { ParcelviaApp(initialImportText = sharedText, initialParcelId = parcelId) }
+        setContent { ParcelviaApp(initialImportText = sharedText, initialParcelId = parcelId,
+            initialShortcut = intent?.getStringExtra("shortcut")) }
     }
 
     override fun onNewIntent(intent: Intent) {
