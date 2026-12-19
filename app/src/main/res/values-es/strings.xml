@@ -63,7 +63,11 @@
     <string name="field_photo">Foto del producto</string>
     <string name="photo_pick">Elegir foto</string>
     <string name="photo_remove">Quitar foto</string>
-    <string name="detected_carrier">Parece de %1$s. Confírmalo abajo.</string>
+    <string name="detected_carrier">Detectado automáticamente: %1$s · %2$d%% de confianza</string>
+    <string name="detected_alternative">¿O es %1$s? · %2$d%%</string>
+    <string name="detected_ambiguous">Varias paqueterías usan este formato; se ha elegido la más probable. Toca otra si no es esa.</string>
+    <string name="detected_manual">Paquetería elegida por ti: %1$s</string>
+    <string name="detected_none">Formato no reconocido todavía; elige la paquetería abajo.</string>
     <string name="duplicate_warning">Ya tienes un paquete con este número.</string>
     <string name="tracking_required">Escribe un número de seguimiento.</string>
     <string name="eta_invalid">Fecha no válida; usa AAAA-MM-DD.</string>
