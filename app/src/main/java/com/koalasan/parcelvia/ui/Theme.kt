@@ -8,7 +8,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.koalasan.parcelvia.R
 import com.koalasan.parcelvia.core.datastore.ContrastMode
 import com.koalasan.parcelvia.core.datastore.Settings
@@ -45,7 +50,10 @@ fun ParcelviaTheme(settings: Settings, content: @Composable () -> Unit) {
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         dark -> darkColorScheme(primary = seed, secondary = seed, tertiary = tertiary)
         else -> lightColorScheme(primary = seed, secondary = seed, tertiary = tertiary,
-            background = Color(0xFFFFF8F1), surface = Color(0xFFFFF8F1))
+            background = Color(0xFFFFF8F1), surface = Color(0xFFFFF8F1),
+            surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFFFF1E4),
+            surfaceContainer = Color(0xFFFBE9D8), surfaceContainerHigh = Color(0xFFF6DFC8),
+            surfaceVariant = Color(0xFFF3E4D3), outlineVariant = Color(0xFFE4D2BE))
     }
     if (settings.theme == ThemeMode.AMOLED) {
         scheme = scheme.copy(background = Color.Black, surface = Color.Black,
@@ -64,6 +72,31 @@ fun ParcelviaTheme(settings: Settings, content: @Composable () -> Unit) {
     CompositionLocalProvider(
         LocalDensity provides Density(density.density, density.fontScale * settings.textScale)
     ) {
-        MaterialTheme(colorScheme = scheme, typography = Typography(), content = content)
+        MaterialTheme(colorScheme = scheme, typography = ParcelviaTypography,
+            shapes = ParcelviaShapes, content = content)
     }
 }
+
+/** Lenguaje visual único: esquinas suaves y jerarquía clara, sin ruido. */
+val ParcelviaShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(28.dp),
+)
+
+val ParcelviaTypography = Typography(
+    headlineLarge = TextStyle(fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold),
+    headlineMedium = TextStyle(fontSize = 25.sp, lineHeight = 31.sp, fontWeight = FontWeight.Bold),
+    headlineSmall = TextStyle(fontSize = 21.sp, lineHeight = 27.sp, fontWeight = FontWeight.SemiBold),
+    titleLarge = TextStyle(fontSize = 19.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold),
+    titleMedium = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
+    titleSmall = TextStyle(fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold),
+    bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 23.sp),
+    bodyMedium = TextStyle(fontSize = 14.5.sp, lineHeight = 21.sp),
+    bodySmall = TextStyle(fontSize = 12.5.sp, lineHeight = 17.sp),
+    labelLarge = TextStyle(fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold),
+    labelMedium = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold),
+    labelSmall = TextStyle(fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium),
+)
