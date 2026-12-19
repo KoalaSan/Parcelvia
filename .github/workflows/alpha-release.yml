@@ -1,7 +1,9 @@
 name: Alpha release
-# Publicar una alfa: añadir docs/releases/vX.Y.Z-alpha.md (y subir la versión
-# en el env de abajo) y hacer push a master/main. Se compila, se prueba y se
-# publica la release con APK + sha256.
+# Publicar una alfa: subir la versión en version.properties (archivo normal,
+# subible por conector directo) y añadir docs/releases/vX.Y.Z-alpha.md.
+# La versión NUNCA va en este workflow: así publicar no exige tocar
+# .github/workflows/ (el conector de GitHub da 403 ahí) ni usar el navegador.
+# versionCode = mayor*10000 + menor*100 + parche (0.2.1 -> 201).
 # Firma: por defecto la firma debug estándar de Android (suficiente para
 # probar; cada runner genera la suya, así que actualizar entre alfas puede
 # exigir desinstalar). Para firma alfa persistente, configurar los secrets
@@ -14,18 +16,30 @@ on:
     paths:
       - '.github/workflows/alpha-release.yml'
       - 'docs/releases/**'
+      - 'version.properties'
 permissions:
   contents: write
 jobs:
   build-and-release:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    env:
-      PARCELVIA_VERSION_CODE: '201'
-      PARCELVIA_VERSION_NAME: 0.2.1-alpha
-      PARCELVIA_RELEASE_TAG: v0.2.1-alpha
     steps:
       - uses: actions/checkout@v4
+      - name: Read version from version.properties
+        id: version
+        run: |
+          code=$(sed -n 's/^versionCode=//p' version.properties | tr -d '[:space:]')
+          name=$(sed -n 's/^versionName=//p' version.properties | tr -d '[:space:]')
+          tag=$(sed -n 's/^releaseTag=//p' version.properties | tr -d '[:space:]')
+          [[ "$code" =~ ^[1-9][0-9]*$ ]] || { echo "Bad versionCode: $code"; exit 1; }
+          [[ "$name" =~ ^[0-9]+\.[0-9]+\.[0-9]+-alpha$ ]] || { echo "Bad versionName: $name"; exit 1; }
+          [[ "$tag" == "v$name" ]] || { echo "releaseTag $tag != v$name"; exit 1; }
+          echo "version_code=$code" >> "$GITHUB_OUTPUT"
+          echo "version_name=$name" >> "$GITHUB_OUTPUT"
+          echo "release_tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "PARCELVIA_VERSION_CODE=$code" >> "$GITHUB_ENV"
+          echo "PARCELVIA_VERSION_NAME=$name" >> "$GITHUB_ENV"
+          echo "PARCELVIA_RELEASE_TAG=$tag" >> "$GITHUB_ENV"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -60,20 +74,20 @@ jobs:
         id: stage
         run: |
           mkdir -p dist
-          apk="Parcelvia-${{ env.PARCELVIA_RELEASE_TAG }}.apk"
+          apk="Parcelvia-${{ steps.version.outputs.release_tag }}.apk"
           cp app/build/outputs/apk/debug/app-debug.apk "dist/$apk"
           (cd dist && sha256sum "$apk" > "$apk.sha256")
           echo "apk=$apk" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
-          name: parcelvia-${{ env.PARCELVIA_RELEASE_TAG }}
+          name: parcelvia-${{ steps.version.outputs.release_tag }}
           path: dist/*
           retention-days: 30
       - name: Publish alpha
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="${{ env.PARCELVIA_RELEASE_TAG }}"
+          tag="${{ steps.version.outputs.release_tag }}"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             echo "Release $tag already exists; keeping published APK"
           else
@@ -81,5 +95,5 @@ jobs:
             if [ -f "$notes" ]; then notes_args=(--notes-file "$notes"); else notes_args=(--generate-notes); fi
             gh release create "$tag" "dist/${{ steps.stage.outputs.apk }}" "dist/${{ steps.stage.outputs.apk }}.sha256" \
               --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --title "Parcelvia ${{ env.PARCELVIA_VERSION_NAME }}" "${notes_args[@]}" --prerelease
+              --title "Parcelvia ${{ steps.version.outputs.version_name }}" "${notes_args[@]}" --prerelease
           fi
