@@ -33,10 +33,10 @@ private suspend fun activeParcels(context: Context): List<ParcelEntity> =
         .filter { !it.archived && !ParcelStatus.from(it.status).isFinal }
 
 @Composable
-private fun WidgetShell(context: Context, content: @Composable () -> Unit) {
+private fun WidgetShell(context: Context, seedColor: Int = 0, content: @Composable () -> Unit) {
     Column(
         GlanceModifier.fillMaxSize().cornerRadius(24.dp)
-            .background(GlanceTheme.colors.primary)
+            .background(if (seedColor != 0) androidx.glance.unit.ColorProvider(androidx.compose.ui.graphics.Color(seedColor)) else GlanceTheme.colors.primary)
             .clickable(actionStartActivity<MainActivity>()).padding(14.dp)
     ) { content() }
 }
@@ -56,10 +56,11 @@ private fun parcelLine(context: Context, parcel: ParcelEntity): String {
 class NextParcelWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val parcels = activeParcels(context)
+        val seed = runCatching { com.koalasan.parcelvia.core.datastore.SettingsStore(context).settings.first().seedColor }.getOrDefault(0)
         val next = parcels.filter { it.estimatedDelivery != null }.minByOrNull { it.estimatedDelivery!! }
             ?: parcels.firstOrNull()
         provideContent {
-            WidgetShell(context) {
+            WidgetShell(context, seed) {
                 WhiteText(context.getString(R.string.widget_next), 12, bold = true)
                 Spacer(GlanceModifier.height(6.dp))
                 if (next == null) WhiteText(context.getString(R.string.widget_empty))
@@ -79,10 +80,11 @@ class NextParcelWidgetReceiver : GlanceAppWidgetReceiver() {
 class SummaryWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val parcels = activeParcels(context)
+        val seed = runCatching { com.koalasan.parcelvia.core.datastore.SettingsStore(context).settings.first().seedColor }.getOrDefault(0)
         val out = parcels.count { ParcelStatus.from(it.status) == ParcelStatus.OUT_FOR_DELIVERY }
         val issues = parcels.count { ParcelStatus.from(it.status).isIssue }
         provideContent {
-            WidgetShell(context) {
+            WidgetShell(context, seed) {
                 WhiteText(context.getString(R.string.widget_summary), 13, bold = true)
                 Spacer(GlanceModifier.height(6.dp))
                 WhiteText(context.getString(R.string.widget_active_count, parcels.size), 20, bold = true)
@@ -100,8 +102,9 @@ class SummaryWidgetReceiver : GlanceAppWidgetReceiver() {
 class ListWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val parcels = activeParcels(context)
+        val seed = runCatching { com.koalasan.parcelvia.core.datastore.SettingsStore(context).settings.first().seedColor }.getOrDefault(0)
         provideContent {
-            WidgetShell(context) {
+            WidgetShell(context, seed) {
                 WhiteText(context.getString(R.string.widget_list), 14, bold = true)
                 Spacer(GlanceModifier.height(8.dp))
                 if (parcels.isEmpty()) WhiteText(context.getString(R.string.widget_empty))
