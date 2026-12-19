@@ -14,7 +14,7 @@ import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.layout.*
-import androidx.glance.material3.GlanceTheme
+import androidx.glance.GlanceTheme
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
@@ -34,13 +34,11 @@ private suspend fun activeParcels(context: Context): List<ParcelEntity> =
 
 @Composable
 private fun WidgetShell(context: Context, content: @Composable () -> Unit) {
-    GlanceTheme {
-        Column(
-            GlanceModifier.fillMaxSize().cornerRadius(24.dp)
-                .background(GlanceTheme.colors.primary)
-                .clickable(actionStartActivity<MainActivity>()).padding(14.dp)
-        ) { content() }
-    }
+    Column(
+        GlanceModifier.fillMaxSize().cornerRadius(24.dp)
+            .background(GlanceTheme.colors.primary)
+            .clickable(actionStartActivity<MainActivity>()).padding(14.dp)
+    ) { content() }
 }
 
 @Composable
