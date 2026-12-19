@@ -32,6 +32,61 @@ class Repository(private val context: Context) {
 
     suspend fun delete(parcel: ParcelEntity) = dao.delete(parcel)
 
+    /** Duplica con número sufijado (el índice único impide repetir número). */
+    suspend fun duplicate(parcel: ParcelEntity): Long {
+        val existing = dao.allNumbers().toSet()
+        var n = 2; var number = "${parcel.trackingNumber}-$n"
+        while (number in existing) { n++; number = "${parcel.trackingNumber}-$n" }
+        return save(parcel.copy(id = 0, name = parcel.name + " (copia)",
+            trackingNumber = number, archived = false), isNew = true)
+    }
+
+    suspend fun exportCsv(): String = CsvCodec.encode(parcels.first())
+
+    suspend fun importCsv(text: String): Int {
+        val existing = dao.allNumbers().toMutableList(); var imported = 0
+        for (bp in CsvCodec.decode(text)) {
+            if (Detection.isDuplicate(bp.trackingNumber, existing)) continue
+            val id = save(ParcelEntity(name = bp.name, trackingNumber = bp.trackingNumber,
+                carrierId = bp.carrierId, status = bp.status,
+                estimatedDelivery = bp.estimatedDelivery, notes = bp.notes,
+                labels = bp.labels), isNew = true)
+            if (id > 0) { imported++; existing += bp.trackingNumber }
+        }
+        return imported
+    }
+
+    /** Modo demo etiquetado: paquetes de ejemplo con etiqueta "demo", borrables en bloque. */
+    suspend fun addDemoParcels(): Int {
+        val now = System.currentTimeMillis()
+        val demo = listOf(
+            Triple("Demo: zapatillas", "DEMO000000001", "correos"),
+            Triple("Demo: libro", "DEMO000000002", "seur"),
+            Triple("Demo: regalo", "DEMO000000003", "inpost-es"),
+        )
+        var added = 0
+        demo.forEachIndexed { i, (name, number, carrier) ->
+            val id = save(ParcelEntity(name = name, trackingNumber = number, carrierId = carrier,
+                status = listOf("OUT_FOR_DELIVERY", "IN_TRANSIT", "DELIVERED")[i],
+                estimatedDelivery = now + (i + 1) * 86_400_000L,
+                labels = "demo"), isNew = true)
+            if (id > 0) added++
+        }
+        return added
+    }
+
+    suspend fun removeDemoParcels(): Int {
+        val demo = parcels.first().filter { "demo" in it.labelList }
+        demo.forEach { dao.delete(it) }
+        return demo.size
+    }
+
+    /** Copia automática local: JSON en almacenamiento interno de la app. */
+    suspend fun writeAutoBackup() {
+        val file = java.io.File(context.filesDir, "parcelvia-autobackup.json")
+        file.writeText(exportJson())
+    }
+
     suspend fun setManualStatus(parcel: ParcelEntity, status: ParcelStatus) {
         val now = System.currentTimeMillis()
         dao.update(parcel.copy(status = status.name, updatedAt = now))
