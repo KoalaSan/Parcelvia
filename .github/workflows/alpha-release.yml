@@ -1,0 +1,82 @@
+name: Alpha release
+# Publicar una alfa: añadir docs/releases/vX.Y.Z-alpha.md (y subir la versión
+# en el env de abajo) y hacer push a master/main. Se compila, se prueba y se
+# publica la release con APK + sha256.
+# Firma: por defecto la firma debug estándar de Android (suficiente para
+# probar; cada runner genera la suya, así que actualizar entre alfas puede
+# exigir desinstalar). Para firma alfa persistente, configurar los secrets
+# PARCELVIA_ALPHA_KEYSTORE_BASE64 y PARCELVIA_ALPHA_PASSWORD y adaptar el
+# paso de firma (pendiente documentado en README).
+on:
+  workflow_dispatch:
+  push:
+    branches: [master, main]
+    paths:
+      - '.github/workflows/alpha-release.yml'
+      - 'docs/releases/**'
+permissions:
+  contents: write
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      PARCELVIA_VERSION_CODE: '1'
+      PARCELVIA_VERSION_NAME: 0.1.0-alpha
+      PARCELVIA_RELEASE_TAG: v0.1.0-alpha
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install Android SDK 36
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore persistent alpha signing key
+        env:
+          ALPHA_KEYSTORE: ${{ secrets.PARCELVIA_ALPHA_KEYSTORE_BASE64 }}
+          ALPHA_PASSWORD: ${{ secrets.PARCELVIA_ALPHA_PASSWORD }}
+        run: |
+          if [ -n "$ALPHA_KEYSTORE" ] && [ -n "$ALPHA_PASSWORD" ]; then
+            printf '%s' "$ALPHA_KEYSTORE" | base64 -d > "$RUNNER_TEMP/parcelvia-alpha.p12"
+            echo "PARCELVIA_KEYSTORE_PATH=$RUNNER_TEMP/parcelvia-alpha.p12" >> "$GITHUB_ENV"
+            echo "PARCELVIA_KEYSTORE_PASSWORD=$ALPHA_PASSWORD" >> "$GITHUB_ENV"
+          else
+            echo "Sin secrets de firma alfa: se usa la firma debug del runner"
+          fi
+      - name: Unit tests and debug APK
+        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace
+      - name: Stage APK
+        id: stage
+        run: |
+          mkdir -p dist
+          apk="Parcelvia-${{ env.PARCELVIA_RELEASE_TAG }}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/$apk"
+          (cd dist && sha256sum "$apk" > "$apk.sha256")
+          echo "apk=$apk" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: parcelvia-${{ env.PARCELVIA_RELEASE_TAG }}
+          path: dist/*
+          retention-days: 30
+      - name: Publish alpha
+        env:
+          GH_TOKEN: ${ github.token }
+        run: |
+          tag="${{ env.PARCELVIA_RELEASE_TAG }}"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "Release $tag already exists; keeping published APK"
+          else
+            notes="docs/releases/$tag.md"
+            if [ -f "$notes" ]; then notes_args=(--notes-file "$notes"); else notes_args=(--generate-notes); fi
+            gh release create "$tag" "dist/${{ steps.stage.outputs.apk }}" "dist/${{ steps.stage.outputs.apk }}.sha256" \
+              --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "Parcelvia ${{ env.PARCELVIA_VERSION_NAME }}" "${notes_args[@]}" --prerelease
+          fi
