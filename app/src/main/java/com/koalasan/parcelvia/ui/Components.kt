@@ -2,6 +2,7 @@ package com.koalasan.parcelvia.ui
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import android.graphics.BitmapFactory
@@ -9,12 +10,6 @@ import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Archive
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.OpenInBrowser
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -68,6 +63,23 @@ fun formatDate(millis: Long): String =
 fun formatDateTime(millis: Long): String =
     DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(millis))
 
+/** Icono propio por estado, mismo estilo en tarjetas, detalle y calendario. */
+fun statusIcon(status: ParcelStatus) = when (status) {
+    ParcelStatus.INFO_RECEIVED -> PIcons.Info
+    ParcelStatus.PENDING_PICKUP -> PIcons.Clock
+    ParcelStatus.PICKED_UP -> PIcons.BoxOpen
+    ParcelStatus.IN_TRANSIT -> PIcons.Truck
+    ParcelStatus.CUSTOMS -> PIcons.Globe
+    ParcelStatus.DISTRIBUTION -> PIcons.Pin
+    ParcelStatus.OUT_FOR_DELIVERY -> PIcons.Truck
+    ParcelStatus.AVAILABLE_PICKUP -> PIcons.Pin
+    ParcelStatus.DELIVERED -> PIcons.CheckCircle
+    ParcelStatus.FAILED, ParcelStatus.ISSUE -> PIcons.Warning
+    ParcelStatus.DELAYED -> PIcons.Clock
+    ParcelStatus.RETURNED -> PIcons.Refresh
+    ParcelStatus.UNKNOWN -> PIcons.Parcel
+}
+
 @Composable
 fun StatusChip(status: ParcelStatus) {
     val colors = when {
@@ -79,7 +91,9 @@ fun StatusChip(status: ParcelStatus) {
             containerColor = MaterialTheme.colorScheme.tertiaryContainer)
         else -> AssistChipDefaults.assistChipColors()
     }
-    AssistChip(onClick = {}, label = { Text(stringResource(statusLabelRes(status))) }, colors = colors)
+    AssistChip(onClick = {}, label = { Text(stringResource(statusLabelRes(status))) }, colors = colors,
+        leadingIcon = { Icon(statusIcon(status), contentDescription = null, Modifier.size(16.dp)) },
+        border = null)
 }
 
 @Composable
@@ -138,6 +152,8 @@ fun ParcelCard(parcel: ParcelEntity, settings: Settings = Settings(),
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
         shape = shape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
         Column(Modifier.padding(if (compact) 10.dp else 16.dp),
             verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp)) {
@@ -158,7 +174,7 @@ fun ParcelCard(parcel: ParcelEntity, settings: Settings = Settings(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                if (parcel.favorite) Icon(Icons.Filled.Star, contentDescription = stringResource(R.string.action_favorite),
+                if (parcel.favorite) Icon(PIcons.StarFilled, contentDescription = stringResource(R.string.action_favorite),
                     tint = MaterialTheme.colorScheme.tertiary)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -188,16 +204,16 @@ fun ParcelCard(parcel: ParcelEntity, settings: Settings = Settings(),
                 Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
                     if (carrier.trackingUrl(parcel.trackingNumber) != null) {
                         IconButton(onClick = { onQuick("open") }) {
-                            Icon(Icons.Filled.OpenInBrowser,
+                            Icon(PIcons.External,
                                 contentDescription = stringResource(R.string.action_open_carrier))
                         }
                     }
                     IconButton(onClick = { onQuick("delivered") }) {
-                        Icon(Icons.Filled.CheckCircle,
+                        Icon(PIcons.CheckCircle,
                             contentDescription = stringResource(R.string.action_mark_delivered))
                     }
                     IconButton(onClick = { onQuick("archive") }) {
-                        Icon(Icons.Filled.Archive,
+                        Icon(PIcons.Archive,
                             contentDescription = stringResource(R.string.action_archive))
                     }
                 }
@@ -207,17 +223,32 @@ fun ParcelCard(parcel: ParcelEntity, settings: Settings = Settings(),
 }
 
 @Composable
-fun SectionTitle(text: String) {
-    Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
-        modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
+fun SectionTitle(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector? = null) {
+    Row(verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(top = 22.dp, bottom = 10.dp)) {
+        if (icon != null) {
+            Box(Modifier.size(30.dp).clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, Modifier.size(17.dp),
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+        }
+        Text(text, style = MaterialTheme.typography.titleLarge)
+    }
 }
 
 @Composable
 fun EmptyState(title: String, body: String) {
     Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(Icons.Outlined.Inventory2, contentDescription = null, modifier = Modifier.size(56.dp),
-            tint = MaterialTheme.colorScheme.primary)
+        Box(Modifier.size(84.dp).clip(CircleShape)
+            .background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center) {
+            Icon(PIcons.Parcel, contentDescription = null, modifier = Modifier.size(42.dp),
+                tint = MaterialTheme.colorScheme.onPrimaryContainer)
+        }
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
