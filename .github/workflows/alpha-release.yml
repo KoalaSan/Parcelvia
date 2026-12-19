@@ -71,7 +71,7 @@ jobs:
           retention-days: 30
       - name: Publish alpha
         env:
-          GH_TOKEN: ${ github.token }
+          GH_TOKEN: ${{ github.token }}
         run: |
           tag="${{ env.PARCELVIA_RELEASE_TAG }}"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
