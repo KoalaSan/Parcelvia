@@ -54,4 +54,43 @@ class DetectionTest {
         assertEquals(ParcelStatus.UNKNOWN, StatusNormalizer.normalize("Texto sin sentido"))
         assertEquals(ParcelStatus.UNKNOWN, StatusNormalizer.normalize(null))
     }
+    @Test fun livePrefixDetectionWhileTyping() {
+        assertEquals("ups", Detection.liveCandidates("1Z999").first().carrier?.id)
+        assertEquals("amazon", Detection.liveCandidates("TBA123").first().carrier?.id)
+        assertEquals("cainiao", Detection.liveCandidates("LP0072").first().carrier?.id)
+        assertEquals("yunexpress", Detection.liveCandidates("YT1234").first().carrier?.id)
+        assertTrue(Detection.liveCandidates("1").isEmpty())
+        assertTrue(Detection.liveCandidates("ZZZZZZ").isEmpty())
+    }
+    @Test fun autoSelectPicksBestInstantly() {
+        val d = Detection.autoSelect("", "1Z999AA10123456784", null)
+        assertEquals("ups", d.carrierId); assertFalse(d.ambiguous)
+        assertEquals("correos", Detection.autoSelect("", "LX557994815ES", null).carrierId)
+    }
+    @Test fun autoSelectAmbiguousSpanishNumeric() {
+        // 14 digits fits SEUR and DPD: best preselected, alternatives offered.
+        val d = Detection.autoSelect("", "12345678901234", null)
+        assertEquals("seur", d.carrierId); assertTrue(d.ambiguous)
+        assertTrue(d.candidates.size > 1)
+    }
+    @Test fun manualChoiceSurvivesTyping() {
+        val d = Detection.autoSelect("1Z999AA10123456784", "1Z999AA10123456785", "seur")
+        assertNull(d.carrierId); assertFalse(d.resetManual)
+    }
+    @Test fun manualChoiceForgottenOnWholesaleReplaceOrClear() {
+        val replaced = Detection.autoSelect("1Z999AA10123456784", "LP00724622449605", "seur")
+        assertEquals("cainiao", replaced.carrierId); assertTrue(replaced.resetManual)
+        val cleared = Detection.autoSelect("1Z999AA10123456784", "", "seur")
+        assertNull(cleared.carrierId); assertTrue(cleared.resetManual)
+    }
+    @Test fun unknownFormatFallsBackToOther() {
+        assertEquals("other", Detection.autoSelect("", "ZZZZZZZZ", null).carrierId)
+    }
+    @Test fun pastedLinkOrSentenceIsCleaned() {
+        assertEquals("LX557994815ES", Detection.pastedNumber(
+            "https://www.correos.es/es/es/herramientas/localizador/envios/detalle?tracking-number=LX557994815ES"))
+        assertEquals("1Z999AA10123456784",
+            Detection.pastedNumber("Tu envío UPS es 1Z999AA10123456784 gracias"))
+        assertNull(Detection.pastedNumber("1Z999AA10123456784"))
+    }
 }
