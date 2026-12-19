@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.0-alpha — 2026-12-19
+Parcelvia 100% tuya: 97 funciones nuevas de
+personalización, mapa OpenStreetMap, actualizador GitHub y notificaciones
+completas. Lista numerada completa en docs/releases/v0.2.0-alpha.md.
+Resumen: perfil con saludo, 6 estilos propios, Inicio/tarjetas a tu manera,
+color por transportista, iconos alternativos, acciones rápidas, ordenación,
+cuadrícula, agrupación, filtros, estadísticas, calendario mensual, selección
+múltiple con deshacer, CSV, copia automática, demo, accesos directos,
+widgets con tu color, mapa OSM honesto, actualizaciones in-app desde GitHub
+y notificaciones por canales con acciones, horas tranquilas, aviso de
+entrega estimada, aviso por días sin cambios y resumen diario.
+
 ## 0.1.0-alpha — 2026-12-19
 Primera versión alfa funcional:
 - Añadir/editar paquetes con autodetección de transportista y confirmación,
