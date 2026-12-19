@@ -13,6 +13,8 @@ import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
+import androidx.glance.Image
+import androidx.glance.ImageProvider
 import androidx.glance.layout.*
 import androidx.glance.GlanceTheme
 import androidx.glance.text.FontWeight
@@ -38,7 +40,16 @@ private fun WidgetShell(context: Context, seedColor: Int = 0, content: @Composab
         GlanceModifier.fillMaxSize().cornerRadius(24.dp)
             .background(if (seedColor != 0) androidx.glance.unit.ColorProvider(androidx.compose.ui.graphics.Color(seedColor)) else GlanceTheme.colors.primary)
             .clickable(actionStartActivity<MainActivity>()).padding(14.dp)
-    ) { content() }
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Image(ImageProvider(R.drawable.ic_parcel_white), contentDescription = null,
+                modifier = GlanceModifier.size(20.dp))
+            Spacer(GlanceModifier.width(6.dp))
+            WhiteText(context.getString(R.string.app_name), 12, bold = true)
+        }
+        Spacer(GlanceModifier.height(8.dp))
+        content()
+    }
 }
 
 @Composable
