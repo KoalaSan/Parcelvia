@@ -53,13 +53,19 @@ import kotlinx.coroutines.withContext
 @Composable
 fun ImportScreen(state: AppState, initialText: String) {
     var text by remember { mutableStateOf(initialText) }
-    var candidates by remember { mutableStateOf<List<Candidate>>(emptyList()) }
-    var searched by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    val noneMsg = stringResource(R.string.import_none)
-    LaunchedEffect(initialText) {
-        if (initialText.isNotBlank()) { candidates = Detection.extract(initialText); searched = true }
+    // Live extraction: carriers are detected and preselected as soon as the
+    // text is pasted/typed, no button press needed.
+    val found = remember(text) {
+        if (text.isBlank()) emptyList() else Detection.extract(text)
     }
+    // One-tap carrier corrections, keyed by tracking number.
+    var overrides by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    val candidates = found.map { c ->
+        overrides[c.trackingNumber]?.let { c.copy(carrier = Carriers.byId(it)) } ?: c
+    }
+    val searched = text.isNotBlank()
+    val settings by state.settingsStore.settings.collectAsState(initial = Settings())
+    val scope = rememberCoroutineScope()
     LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -75,24 +81,45 @@ fun ImportScreen(state: AppState, initialText: String) {
             OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 160.dp),
                 label = { Text(stringResource(R.string.import_text)) })
         }
-        item {
-            Button(onClick = {
-                candidates = Detection.extract(text); searched = true
-                if (candidates.isEmpty()) state.snackbar = noneMsg
-            }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.import_extract)) }
+        if (searched && candidates.isEmpty()) {
+            item { Text(stringResource(R.string.import_none),
+                color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         if (searched && candidates.isNotEmpty()) {
             item { Text(stringResource(R.string.import_found, candidates.size), fontWeight = FontWeight.SemiBold) }
             items(candidates, key = { it.trackingNumber }) { candidate ->
                 Card(Modifier.fillMaxWidth()) {
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(candidate.trackingNumber, fontWeight = FontWeight.SemiBold)
-                            Text(candidate.carrier?.name ?: stringResource(R.string.carrier_other),
-                                style = MaterialTheme.typography.bodySmall)
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(candidate.trackingNumber, fontWeight = FontWeight.SemiBold)
+                                Text(stringResource(R.string.detected_carrier,
+                                    candidate.carrier?.name ?: stringResource(R.string.carrier_other),
+                                    candidate.confidence),
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
+                            candidate.carrier?.let {
+                                CarrierAvatar(it.id, it.name, settings, 36)
+                            }
                         }
-                        Text("${candidate.confidence}%", style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary)
+                        val alternatives = remember(candidate.trackingNumber) {
+                            Detection.candidatesFor(candidate.trackingNumber).drop(1).take(3)
+                        }
+                        if (alternatives.isNotEmpty()) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(alternatives) { alt ->
+                                    alt.carrier?.let { altCarrier ->
+                                        FilterChip(
+                                            selected = candidate.carrier?.id == altCarrier.id,
+                                            onClick = { overrides = overrides +
+                                                (candidate.trackingNumber to altCarrier.id) },
+                                            label = { Text(stringResource(
+                                                R.string.detected_alternative,
+                                                altCarrier.name, alt.confidence)) })
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
