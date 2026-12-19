@@ -2,4 +2,6 @@
 <resources>
     <color name="splash_bg">#FFF4EC</color>
     <color name="launcher_bg">#0E6B5C</color>
+    <color name="launcher_bg_valencia">#B3541E</color>
+    <color name="launcher_bg_grafito">#37474F</color>
 </resources>
