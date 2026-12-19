@@ -4,7 +4,7 @@ Seguimiento universal de paquetes para Android: gratuito, ligero, privado y
 sin publicidad. Sin cuentas, sin rastreadores y sin servidor propio: tus
 paquetes viven en tu dispositivo.
 
-> Estado: **0.1.0-alpha**. La gestión completa de paquetes funciona; la
+> Estado: **0.2.0-alpha**. La gestión completa de paquetes funciona; la
 > consulta automática de transportistas está limitada a DHL con tu propia
 > clave de API. El resto de transportistas se clasifica honestamente en
 > [docs/TRANSPORTISTAS.md](docs/TRANSPORTISTAS.md): detección, enlace oficial
@@ -26,6 +26,17 @@ paquetes viven en tu dispositivo.
 - Widgets 2x2, 4x2 y 4x4. Temas claro/oscuro/AMOLED, Material You y color
   principal personalizable. Español e inglés.
 - Exportación/importación JSON. Gmail: ver [docs/GMAIL.md](docs/GMAIL.md).
+
+## Personalización (0.2.0)
+Parcelvia es 100% tuya: perfil con saludo por hora, ciudad y código postal,
+avatar, 6 estilos propios (Koala, Valencia, Mediterráneo, Grafito, Bosque,
+Atardecer), color personalizado, contraste, tamaño de texto, densidad,
+forma de tarjetas con vista previa en vivo, secciones de Inicio
+mostrables/reordenables, campos de tarjeta configurables, color por
+transportista, iconos alternativos, notificaciones a tu manera (canales,
+acciones, horas tranquilas, resumen diario), mapa OpenStreetMap de
+ubicaciones conocidas y actualizaciones in-app desde GitHub Releases.
+Lista completa de funciones en `docs/releases/v0.2.0-alpha.md`.
 
 ## Compilar
 Requisitos: JDK 21 y Android SDK 36.
