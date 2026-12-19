@@ -6,6 +6,17 @@ import com.koalasan.parcelvia.providers.Carriers
 
 data class Candidate(val trackingNumber: String, val carrier: Carrier?, val confidence: Int)
 
+/** Result of live auto-detection while typing/pasting in the add/edit form.
+ *  [carrierId] is the carrier to apply automatically (null = keep current choice);
+ *  [resetManual] tells the UI to forget a previous manual choice because the
+ *  number was cleared or replaced wholesale. */
+data class AutoSelection(
+    val carrierId: String?,
+    val resetManual: Boolean,
+    val candidates: List<Candidate>,
+    val ambiguous: Boolean,
+)
+
 /** Offline detection built from publicly documented number formats. Numeric formats
  *  overlap heavily in Spain, so low-confidence candidates always need user confirmation. */
 object Detection {
@@ -41,6 +52,62 @@ object Detection {
     }
 
     fun bestCarrier(raw: String): Candidate? = candidatesFor(raw).firstOrNull()
+
+    /** Distinctive prefixes taken from the catalogued formats in [Carriers]:
+     *  they identify the carrier before the full number is typed. Confidence is
+     *  deliberately modest until the complete format matches. */
+    private val prefixes: List<Triple<String, String, Int>> = listOf(
+        Triple("1Z", "ups", 60), Triple("JJD", "dhl", 55),
+        Triple("TBA", "amazon", 60), Triple("TBC", "amazon", 60), Triple("TBM", "amazon", 60),
+        Triple("CNG", "cainiao", 55), Triple("LP", "cainiao", 50), Triple("AP", "cainiao", 40),
+        Triple("YT", "yunexpress", 55), Triple("4PX", "4px", 55), Triple("3S", "postnl", 50),
+        Triple("PK", "paack", 50), Triple("FV", "inpost-es", 50), Triple("PR", "correos", 35),
+    )
+
+    /** Candidates for a number still being typed: full-format matches first,
+     *  otherwise a distinctive-prefix match so the carrier appears instantly. */
+    fun liveCandidates(raw: String): List<Candidate> {
+        val full = candidatesFor(raw)
+        if (full.isNotEmpty()) return full
+        val n = normalize(raw)
+        if (n.length < 2) return emptyList()
+        val match = prefixes.filter { n.startsWith(it.first) }
+            .maxByOrNull { it.first.length } ?: return emptyList()
+        val rest = n.drop(match.first.length)
+        if (rest.any { !it.isLetterOrDigit() }) return emptyList()
+        return listOf(Candidate(n, Carriers.byId(match.second), match.third))
+    }
+
+    /** Several carriers plausibly use this format (typical for Spanish numeric
+     *  numbers): the best is preselected, but the UI must offer the alternatives. */
+    fun isAmbiguous(candidates: List<Candidate>): Boolean =
+        candidates.size > 1 && candidates[1].confidence >= 15 &&
+            candidates[0].confidence - candidates[1].confidence <= 15
+
+    /** If the user pasted a tracking link or a sentence instead of the bare
+     *  number, return the extracted number so the field can be cleaned up. */
+    fun pastedNumber(raw: String): String? {
+        if (!raw.contains("://") && raw.trim().none { it.isWhitespace() }) return null
+        val found = extract(raw).firstOrNull() ?: return null
+        return found.trackingNumber.takeIf { it != normalize(raw) }
+    }
+
+    /**
+     * Decide the carrier while the number changes. A manual choice is never
+     * overwritten by further typing; it is only forgotten when the number is
+     * cleared or replaced wholesale (paste of a different number).
+     */
+    fun autoSelect(oldRaw: String, newRaw: String, manualCarrierId: String?): AutoSelection {
+        val old = normalize(oldRaw); val new = normalize(newRaw)
+        if (new.isBlank()) return AutoSelection(null, true, emptyList(), false)
+        val wholesale = old.length >= 6 && new.length >= 6 &&
+            !new.startsWith(old.take(4)) && !old.startsWith(new.take(4))
+        val candidates = liveCandidates(newRaw)
+        if (manualCarrierId != null && !wholesale)
+            return AutoSelection(null, false, candidates, isAmbiguous(candidates))
+        val best = candidates.firstOrNull()?.carrier?.id ?: "other"
+        return AutoSelection(best, wholesale, candidates, isAmbiguous(candidates))
+    }
 
     private val urlRegex = Regex("""https?://[^\s<>"']+""", RegexOption.IGNORE_CASE)
     private val tokenRegex = Regex("""[A-Za-z]{0,4}\d[\w/\-]{5,30}""")
