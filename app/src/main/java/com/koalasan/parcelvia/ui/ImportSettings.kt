@@ -13,13 +13,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
 import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -70,7 +66,7 @@ fun ImportScreen(state: AppState, initialText: String) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { state.screen = Screen.Tab(1) }) {
-                    Icon(Icons.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
+                    Icon(PIcons.Back, contentDescription = stringResource(R.string.action_back))
                 }
                 Text(stringResource(R.string.import_title), style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold)
@@ -202,7 +198,7 @@ fun SettingsScreen(state: AppState, settings: Settings, apiKeys: Map<String, Str
             Text(stringResource(R.string.nav_settings), style = MaterialTheme.typography.headlineLarge,
                 fontWeight = FontWeight.Bold)
         }
-        item { SectionTitle(stringResource(R.string.settings_appearance)) }
+        item { SectionTitle(stringResource(R.string.settings_appearance), PIcons.Palette) }
         item { LanguagePicker(state, settings) }
         item { ThemePicker(state, settings) }
         item {
@@ -227,19 +223,19 @@ fun SettingsScreen(state: AppState, settings: Settings, apiKeys: Map<String, Str
                 }
             }
         }
-        item { SectionTitle(stringResource(R.string.settings_profile)) }
+        item { SectionTitle(stringResource(R.string.settings_profile), PIcons.Person) }
         item { ProfileSection(state, settings) }
-        item { SectionTitle(stringResource(R.string.settings_personalize)) }
+        item { SectionTitle(stringResource(R.string.settings_personalize), PIcons.Sliders) }
         item { PersonalizeSection(state, settings) }
-        item { SectionTitle(stringResource(R.string.settings_home)) }
+        item { SectionTitle(stringResource(R.string.settings_home), PIcons.Home) }
         item { HomeSectionsSection(state, settings) }
-        item { SectionTitle(stringResource(R.string.settings_cards)) }
+        item { SectionTitle(stringResource(R.string.settings_cards), PIcons.Parcel) }
         item { CardFieldsSection(state, settings) }
-        item { SectionTitle(stringResource(R.string.settings_carrier_colors)) }
+        item { SectionTitle(stringResource(R.string.settings_carrier_colors), PIcons.Tag) }
         item { CarrierColorsSection(state, settings) }
-        item { SectionTitle(stringResource(R.string.settings_icon)) }
+        item { SectionTitle(stringResource(R.string.settings_icon), PIcons.Grid) }
         item { IconSection(state, settings) }
-        item { SectionTitle(stringResource(R.string.nav_settings)) }
+        item { SectionTitle(stringResource(R.string.nav_settings), PIcons.Bell) }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.settings_notifications), Modifier.weight(1f))
@@ -265,12 +261,12 @@ fun SettingsScreen(state: AppState, settings: Settings, apiKeys: Map<String, Str
                 scope.launch { state.settingsStore.update({ it.copy(autoArchiveDays = days) }, settings) }
             }) { Text(stringResource(R.string.action_save)) }
         }
-        item { SectionTitle(stringResource(R.string.settings_keys)) }
+        item { SectionTitle(stringResource(R.string.settings_keys), PIcons.Key) }
         item { Text(stringResource(R.string.settings_keys_hint), style = MaterialTheme.typography.bodySmall) }
         item { ApiKeyField(state, "dhl", R.string.key_dhl, apiKeys["dhl"].orEmpty()) }
         item { ApiKeyField(state, "ups", R.string.key_ups, apiKeys["ups"].orEmpty()) }
         item { ApiKeyField(state, "fedex", R.string.key_fedex, apiKeys["fedex"].orEmpty()) }
-        item { SectionTitle(stringResource(R.string.settings_data)) }
+        item { SectionTitle(stringResource(R.string.settings_data), PIcons.Database) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { exportLauncher.launch("parcelvia-backup.json") }) {
@@ -311,9 +307,9 @@ fun SettingsScreen(state: AppState, settings: Settings, apiKeys: Map<String, Str
                 }) { Text(stringResource(R.string.demo_remove)) }
             }
         }
-        item { SectionTitle(stringResource(R.string.gmail_title)) }
+        item { SectionTitle(stringResource(R.string.gmail_title), PIcons.Mail) }
         item { Text(stringResource(R.string.gmail_body), style = MaterialTheme.typography.bodyMedium) }
-        item { SectionTitle(stringResource(R.string.settings_carriers)) }
+        item { SectionTitle(stringResource(R.string.settings_carriers), PIcons.Truck) }
         items(Carriers.all, key = { it.id }) { carrier ->
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -332,7 +328,7 @@ fun SettingsScreen(state: AppState, settings: Settings, apiKeys: Map<String, Str
                 })
             }
         }
-        item { SectionTitle(stringResource(R.string.settings_about)) }
+        item { SectionTitle(stringResource(R.string.settings_about), PIcons.Info) }
         item {
             Text(stringResource(R.string.about_made_yours), fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary)
@@ -523,7 +519,7 @@ private fun HomeSectionsSection(state: AppState, settings: Settings) {
                             homeOrder = moved.joinToString(",") { s -> s.name }) }, settings)
                     }
                 }, enabled = index > 0) {
-                    Icon(Icons.Filled.ArrowUpward, contentDescription = stringResource(R.string.action_move_up))
+                    Icon(PIcons.Up, contentDescription = stringResource(R.string.action_move_up))
                 }
                 IconButton(onClick = {
                     val moved = Personal.move(order, index, 1)
@@ -532,7 +528,7 @@ private fun HomeSectionsSection(state: AppState, settings: Settings) {
                             homeOrder = moved.joinToString(",") { s -> s.name }) }, settings)
                     }
                 }, enabled = index < order.lastIndex) {
-                    Icon(Icons.Filled.ArrowDownward, contentDescription = stringResource(R.string.action_move_down))
+                    Icon(PIcons.Down, contentDescription = stringResource(R.string.action_move_down))
                 }
                 Switch(checked = section !in hidden, onCheckedChange = {
                     val updated = Personal.toggleHidden(hidden, section)
