@@ -26,6 +26,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.koalasan.parcelvia.R
+import com.koalasan.parcelvia.core.datastore.Settings
 import com.koalasan.parcelvia.core.db.ParcelEntity
 import com.koalasan.parcelvia.core.model.Direction
 import com.koalasan.parcelvia.core.model.ParcelStatus
@@ -49,11 +50,16 @@ fun DetailScreen(state: AppState, id: Long, apiKeys: Map<String, String>) {
     val p = parcel
     if (p == null) { SkeletonList(); return }
     val carrier = Carriers.byId(p.carrierId)
+    val settings by state.settingsStore.settings.collectAsState(initial = Settings())
     val status = ParcelStatus.from(p.status)
     val msgNoProvider = stringResource(R.string.refresh_no_provider)
     val msgNoKey = stringResource(R.string.refresh_no_key)
     val msgError = stringResource(R.string.refresh_error)
     val msgUpdated = stringResource(R.string.refresh_updated)
+    val copiedMsg = stringResource(R.string.copied_number)
+    val duplicatedMsg = stringResource(R.string.duplicated_parcel)
+    var quickNote by remember(p.id) { mutableStateOf("") }
+    var reminderText by remember(p.id) { mutableStateOf("") }
     val shareText = stringResource(R.string.share_text, p.name, carrier.name, p.trackingNumber,
         stringResource(statusLabelRes(status)))
 
@@ -65,6 +71,8 @@ fun DetailScreen(state: AppState, id: Long, apiKeys: Map<String, String>) {
                 IconButton(onClick = { state.screen = Screen.Tab(1) }) {
                     Icon(Icons.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
                 }
+                CarrierAvatar(p.carrierId, carrier.name, settings, 48)
+                Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(p.name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                     Text("${carrier.name} · ${p.trackingNumber}", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -94,6 +102,18 @@ fun DetailScreen(state: AppState, id: Long, apiKeys: Map<String, String>) {
                     p.lastLocation?.takeIf { it.isNotBlank() }?.let {
                         Text(stringResource(R.string.last_location, it), style = MaterialTheme.typography.bodySmall)
                     }
+                    Text(stringResource(R.string.days_in_transit,
+                        com.koalasan.parcelvia.core.datastore.Personal.daysInTransit(
+                            p.createdAt, System.currentTimeMillis())),
+                        style = MaterialTheme.typography.bodySmall)
+                    com.koalasan.parcelvia.core.datastore.Personal
+                        .parseReminders(settings.reminders)[p.id]?.let { epochDay ->
+                            Text(stringResource(R.string.reminder_on, formatDate(
+                                java.time.LocalDate.ofEpochDay(epochDay)
+                                    .atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli())),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary)
+                        }
                     Text(stringResource(R.string.updated, formatDateTime(p.updatedAt)),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (p.notes.isNotBlank()) Text(p.notes)
@@ -132,11 +152,65 @@ fun DetailScreen(state: AppState, id: Long, apiKeys: Map<String, String>) {
                     }) { Text(stringResource(R.string.action_open_carrier)) }
                 }
                 OutlinedButton(onClick = {
+                    val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("tracking", p.trackingNumber))
+                    state.snackbar = copiedMsg
+                }) { Text(stringResource(R.string.action_copy_number)) }
+                if (settings.mapEnabled) {
+                    OutlinedButton(onClick = { state.screen = Screen.Map(p.id) }) {
+                        Text(stringResource(R.string.action_map))
+                    }
+                }
+                OutlinedButton(onClick = {
                     val send = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"; putExtra(Intent.EXTRA_TEXT, shareText)
                     }
                     context.startActivity(Intent.createChooser(send, null))
                 }) { Icon(Icons.Filled.Share, contentDescription = stringResource(R.string.action_share)) }
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = {
+                    scope.launch { state.repo.setManualStatus(p, ParcelStatus.DELIVERED) }
+                }) { Text(stringResource(R.string.action_mark_delivered)) }
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        val newId = state.repo.duplicate(p)
+                        state.snackbar = duplicatedMsg
+                        if (newId > 0) state.screen = Screen.Detail(newId)
+                    }
+                }) { Text(stringResource(R.string.action_duplicate)) }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(quickNote, { quickNote = it }, Modifier.weight(1f),
+                    label = { Text(stringResource(R.string.quick_note)) }, singleLine = true)
+                TextButton(onClick = {
+                    if (quickNote.isNotBlank()) scope.launch {
+                        val merged = if (p.notes.isBlank()) quickNote
+                            else p.notes + "\n" + quickNote
+                        state.repo.save(p.copy(notes = merged), isNew = false)
+                        quickNote = ""
+                    }
+                }) { Text(stringResource(R.string.action_save)) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(reminderText, { reminderText = it }, Modifier.weight(1f),
+                    label = { Text(stringResource(R.string.reminder_date)) }, singleLine = true)
+                TextButton(onClick = {
+                    val date = runCatching { java.time.LocalDate.parse(reminderText.trim()) }.getOrNull()
+                    if (date != null) scope.launch {
+                        val map = com.koalasan.parcelvia.core.datastore.Personal
+                            .parseReminders(settings.reminders).toMutableMap()
+                        map[p.id] = date.toEpochDay()
+                        state.settingsStore.update({ it.copy(reminders =
+                            com.koalasan.parcelvia.core.datastore.Personal.encodeReminders(map)) }, settings)
+                        reminderText = ""
+                    }
+                }) { Text(stringResource(R.string.action_save)) }
             }
         }
         item {
@@ -274,6 +348,7 @@ fun EditScreen(state: AppState, id: Long?, prefillNumber: String) {
         }
     }
     val detected = remember(number) { Detection.bestCarrier(number) }
+    val settings by state.settingsStore.settings.collectAsState(initial = Settings())
     LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -307,6 +382,13 @@ fun EditScreen(state: AppState, id: Long?, prefillNumber: String) {
                     FilterChip(selected = carrierId == carrier.id, onClick = { carrierId = carrier.id },
                         label = { Text(if (carrier.id == "other") stringResource(R.string.carrier_other) else carrier.name) })
                 }
+            }
+        }
+        if ((carrierId == "paack" || carrierId == "inpost-es") && settings.postalCode.isNotBlank()) {
+            item {
+                Text(stringResource(R.string.postal_hint, settings.postalCode),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary)
             }
         }
         item {
