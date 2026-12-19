@@ -4,24 +4,45 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.koalasan.parcelvia.R
 import com.koalasan.parcelvia.core.db.ParcelEntity
 import com.koalasan.parcelvia.core.model.ParcelStatus
+import com.koalasan.parcelvia.core.datastore.CardShapeMode
+import com.koalasan.parcelvia.core.datastore.DensityMode
+import com.koalasan.parcelvia.core.datastore.Personal
+import com.koalasan.parcelvia.core.datastore.Settings
 import com.koalasan.parcelvia.providers.Carriers
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 
@@ -62,36 +83,124 @@ fun StatusChip(status: ParcelStatus) {
 }
 
 @Composable
-fun ParcelCard(parcel: ParcelEntity, onClick: () -> Unit) {
+fun Avatar(name: String, colorArgb: Int, size: Int = 48) {
+    Box(Modifier.size(size.dp).clip(CircleShape).background(Color(colorArgb)),
+        contentAlignment = Alignment.Center) {
+        Text(Personal.initialOf(name), color = Color.White,
+            style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+fun CarrierAvatar(carrierId: String, carrierName: String, settings: Settings, size: Int = 40) {
+    val custom = Personal.parseCarrierColors(settings.carrierColors)[carrierId]
+    Box(Modifier.size(size.dp).clip(CircleShape)
+        .background(custom?.let { Color(it) } ?: MaterialTheme.colorScheme.primaryContainer),
+        contentAlignment = Alignment.Center) {
+        Text(Personal.initialOf(carrierName),
+            color = if (custom != null) Color.White else MaterialTheme.colorScheme.onPrimaryContainer,
+            fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun CardPhotoThumb(uriString: String) {
+    val context = LocalContext.current
+    var bitmap by remember(uriString) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    LaunchedEffect(uriString) {
+        bitmap = withContext(Dispatchers.IO) {
+            runCatching {
+                context.contentResolver.openInputStream(Uri.parse(uriString))?.use {
+                    BitmapFactory.decodeStream(it)
+                }
+            }.getOrNull()
+        }
+    }
+    bitmap?.let {
+        Image(it.asImageBitmap(), contentDescription = stringResource(R.string.field_photo),
+            modifier = Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)),
+            contentScale = ContentScale.Crop)
+    }
+}
+
+@Composable
+fun ParcelCard(parcel: ParcelEntity, settings: Settings = Settings(),
+    onQuick: ((String) -> Unit)? = null, onClick: () -> Unit) {
     val status = ParcelStatus.from(parcel.status)
+    val carrier = Carriers.byId(parcel.carrierId)
+    val compact = settings.density == DensityMode.COMPACT
+    val shape = when (settings.cardShape) {
+        CardShapeMode.ROUNDED -> RoundedCornerShape(20.dp)
+        CardShapeMode.SQUARE -> RoundedCornerShape(4.dp)
+        CardShapeMode.PILL -> RoundedCornerShape(32.dp)
+    }
     Card(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
-        shape = RoundedCornerShape(20.dp),
+        shape = shape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.padding(if (compact) 10.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (settings.cardShowPhoto && parcel.photoUri != null) {
+                    CardPhotoThumb(parcel.photoUri)
+                } else if (settings.cardShowCarrier) {
+                    CarrierAvatar(parcel.carrierId, carrier.name, settings)
+                }
                 Column(Modifier.weight(1f)) {
                     Text(parcel.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text("${Carriers.byId(parcel.carrierId).name} · ${parcel.trackingNumber}",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (settings.cardShowCarrier) {
+                        Text("${carrier.name} · ${parcel.trackingNumber}",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        Text(parcel.trackingNumber, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
                 if (parcel.favorite) Icon(Icons.Filled.Star, contentDescription = stringResource(R.string.action_favorite),
                     tint = MaterialTheme.colorScheme.tertiary)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 StatusChip(status)
-                Text(
-                    parcel.estimatedDelivery?.let { stringResource(R.string.eta, formatDate(it)) }
-                        ?: stringResource(R.string.eta_none),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (settings.cardShowEta) {
+                    Text(
+                        parcel.estimatedDelivery?.let { stringResource(R.string.eta, formatDate(it)) }
+                            ?: stringResource(R.string.eta_none),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
-            if (status != ParcelStatus.UNKNOWN) {
+            if (settings.cardShowLabels && parcel.labelList.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    parcel.labelList.take(3).forEach { label ->
+                        AssistChip(onClick = {}, label = { Text(label) })
+                    }
+                }
+            }
+            if (settings.cardShowProgress && status != ParcelStatus.UNKNOWN) {
                 LinearProgressIndicator(progress = { status.progress }, modifier = Modifier.fillMaxWidth()
                     .height(6.dp).clip(RoundedCornerShape(3.dp)))
             }
             parcel.statusMessage?.takeIf { it.isNotBlank() }?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+            }
+            if (onQuick != null) {
+                Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                    if (carrier.trackingUrl(parcel.trackingNumber) != null) {
+                        IconButton(onClick = { onQuick("open") }) {
+                            Icon(Icons.Filled.OpenInBrowser,
+                                contentDescription = stringResource(R.string.action_open_carrier))
+                        }
+                    }
+                    IconButton(onClick = { onQuick("delivered") }) {
+                        Icon(Icons.Filled.CheckCircle,
+                            contentDescription = stringResource(R.string.action_mark_delivered))
+                    }
+                    IconButton(onClick = { onQuick("archive") }) {
+                        Icon(Icons.Filled.Archive,
+                            contentDescription = stringResource(R.string.action_archive))
+                    }
+                }
             }
         }
     }
