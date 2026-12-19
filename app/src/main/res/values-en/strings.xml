@@ -53,7 +53,7 @@
     <string name="manual_status">Manual status</string>
     <string name="manual_status_hint">Use it when the carrier offers no verified automatic data.</string>
     <string name="field_name">Name</string>
-    <string name="field_name_hint">E.g. Trainers, Ana&#x27;s gift...</string>
+    <string name="field_name_hint">E.g. Trainers, Ana\'s gift...</string>
     <string name="field_tracking">Tracking number</string>
     <string name="field_carrier">Carrier</string>
     <string name="field_direction">Type</string>
