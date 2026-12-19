@@ -3,8 +3,6 @@ package com.koalasan.parcelvia.ui
 import android.content.Context
 import android.webkit.WebView
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -83,8 +81,11 @@ fun MapScreen(state: AppState, id: Long) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { state.screen = Screen.Detail(id) }) {
-                Icon(Icons.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
+                Icon(PIcons.Back, contentDescription = stringResource(R.string.action_back))
             }
+            Icon(PIcons.Pin, contentDescription = null, Modifier.size(22.dp),
+                tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(6.dp))
             Text(stringResource(R.string.map_title), style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold)
         }
