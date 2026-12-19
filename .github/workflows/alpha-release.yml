@@ -52,7 +52,7 @@ jobs:
             echo "Sin secrets de firma alfa: se usa la firma debug del runner"
           fi
       - name: Unit tests and debug APK
-        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace
+        run: chmod +x gradlew && ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace
       - name: Stage APK
         id: stage
         run: |
