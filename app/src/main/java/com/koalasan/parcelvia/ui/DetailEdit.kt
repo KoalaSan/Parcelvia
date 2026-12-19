@@ -317,6 +317,9 @@ fun EditScreen(state: AppState, id: Long?, prefillNumber: String) {
     var name by remember(id) { mutableStateOf("") }
     var number by remember(id) { mutableStateOf(prefillNumber) }
     var carrierId by remember(id) { mutableStateOf("other") }
+    // True once the user picks a carrier by hand: live detection must not
+    // overwrite it until the number is cleared or replaced wholesale.
+    var manualCarrier by remember(id) { mutableStateOf(false) }
     var direction by remember(id) { mutableStateOf(Direction.INCOMING) }
     var notes by remember(id) { mutableStateOf("") }
     var labels by remember(id) { mutableStateOf("") }
@@ -339,6 +342,7 @@ fun EditScreen(state: AppState, id: Long?, prefillNumber: String) {
         val e = existing
         if (e != null && !initialized) {
             name = e.name; number = e.trackingNumber; carrierId = e.carrierId
+            manualCarrier = true // saved carrier counts as a manual choice
             direction = Direction.from(e.direction); notes = e.notes; labels = e.labels
             photoUri = e.photoUri
             etaText = e.estimatedDelivery?.let {
@@ -347,7 +351,22 @@ fun EditScreen(state: AppState, id: Long?, prefillNumber: String) {
             initialized = true
         }
     }
-    val detected = remember(number) { Detection.bestCarrier(number) }
+    val candidates = remember(number) { Detection.liveCandidates(number) }
+    val ambiguous = remember(candidates) { Detection.isAmbiguous(candidates) }
+    // Prefilled number (share/scan): detect and preselect right away.
+    LaunchedEffect(id) {
+        if (id == null && prefillNumber.isNotBlank())
+            Detection.autoSelect("", prefillNumber, null).carrierId?.let { carrierId = it }
+    }
+    fun onNumberChange(raw: String) {
+        val pasted = Detection.pastedNumber(raw)
+        val new = pasted ?: raw
+        val decision = Detection.autoSelect(if (pasted != null) "" else number, new,
+            if (manualCarrier) carrierId else null)
+        number = new
+        if (decision.resetManual) manualCarrier = false
+        decision.carrierId?.let { carrierId = it }
+    }
     val settings by state.settingsStore.settings.collectAsState(initial = Settings())
     LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
@@ -360,14 +379,46 @@ fun EditScreen(state: AppState, id: Long?, prefillNumber: String) {
             }
         }
         item {
-            OutlinedTextField(number, { number = it }, Modifier.fillMaxWidth(),
+            OutlinedTextField(number, { onNumberChange(it) }, Modifier.fillMaxWidth(),
                 label = { Text(stringResource(R.string.field_tracking)) }, singleLine = true)
-            detected?.carrier?.let { carrier ->
-                if (carrier.id != carrierId) {
-                    AssistChip(onClick = { carrierId = carrier.id },
-                        label = { Text(stringResource(R.string.detected_carrier, carrier.name)) },
-                        modifier = Modifier.padding(top = 8.dp))
+            val best = candidates.firstOrNull()
+            when {
+                best?.carrier != null -> {
+                    val carrier = best.carrier
+                    LazyRow(Modifier.padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        item {
+                            FilterChip(selected = carrierId == carrier.id,
+                                onClick = { carrierId = carrier.id; manualCarrier = true },
+                                leadingIcon = { Icon(Icons.Filled.CheckCircle, contentDescription = null) },
+                                label = { Text(stringResource(R.string.detected_carrier,
+                                    carrier.name, best.confidence)) })
+                        }
+                        items(candidates.drop(1).take(3)) { alt ->
+                            alt.carrier?.let { altCarrier ->
+                                FilterChip(selected = carrierId == altCarrier.id,
+                                    onClick = { carrierId = altCarrier.id; manualCarrier = true },
+                                    label = { Text(stringResource(R.string.detected_alternative,
+                                        altCarrier.name, alt.confidence)) })
+                            }
+                        }
+                    }
+                    if (ambiguous) Text(stringResource(R.string.detected_ambiguous),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp))
+                    if (manualCarrier && carrierId != carrier.id)
+                        Text(stringResource(R.string.detected_manual,
+                            Carriers.byId(carrierId).name),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 4.dp))
                 }
+                Detection.normalize(number).length >= 6 -> Text(
+                    stringResource(R.string.detected_none),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp))
             }
         }
         item {
@@ -379,7 +430,8 @@ fun EditScreen(state: AppState, id: Long?, prefillNumber: String) {
             Text(stringResource(R.string.field_carrier), fontWeight = FontWeight.SemiBold)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(Carriers.all) { carrier ->
-                    FilterChip(selected = carrierId == carrier.id, onClick = { carrierId = carrier.id },
+                    FilterChip(selected = carrierId == carrier.id,
+                        onClick = { carrierId = carrier.id; manualCarrier = true },
                         label = { Text(if (carrier.id == "other") stringResource(R.string.carrier_other) else carrier.name) })
                 }
             }
