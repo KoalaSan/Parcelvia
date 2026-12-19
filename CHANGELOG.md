@@ -1,6 +1,13 @@
 # Changelog
 
 ## 0.2.2-alpha — 2026-12-19
+Repaso de diseño completo: iconos propios de Parcelvia (45, trazo redondeado,
+un solo estilo) en navegación, acciones, estados, ajustes, importación, mapa,
+atajos y widgets; fuera la dependencia de iconos de Material. Lenguaje visual
+único Material 3 Expressive: formas suaves, tipografía con jerarquía,
+superficies cálidas, tarjetas limpias con borde fino, chips de estado con
+icono, ajustes agrupados con icono por apartado, estados vacíos y onboarding
+renovados. Personalización (estilos/colores/densidad/forma) intacta.
 Detección automática de paquetería en vivo: al escribir/pegar el número en
 Añadir/Editar se selecciona sola la transportista más probable, con insignia
 de nombre y confianza, alternativas de un toque en formatos ambiguos (números
